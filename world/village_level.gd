@@ -318,8 +318,6 @@ func _lighting() -> void:
 	## the only bright thing in the street).
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.24, 0.31, 0.48)
-	## 0.10 put half the frame at 23/255 - a black screen on a phone in daylight. 0.24 keeps the
-	## night cold and the stone unlit, but leaves the frame readable.
 	env.ambient_light_energy = 0.35
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.80
@@ -1355,7 +1353,7 @@ func _arg(flag: String) -> String:
 
 
 func _shot_mode() -> void:
-	if _arg("--hero") == "" and _arg("--street") == "" and _arg("--torch") == "" and _arg("--roof") == "" and _arg("--guard") == "" and _arg("--play") == "" and _arg("--gate") == "" and _arg("--arcade") == "":
+	if _arg("--hero") == "" and _arg("--street") == "" and _arg("--torch") == "" and _arg("--roof") == "" and _arg("--guard") == "" and _arg("--play") == "" and _arg("--gate") == "" and _arg("--arcade") == "" and _arg("--anim") == "":
 		return
 	## The frame the player actually opens: the game's own camera, untouched, after the level has
 	## settled. The only way to judge "is there an enemy in the first frame" without a browser.
@@ -1453,6 +1451,22 @@ func _shot_mode() -> void:
 		RaadFire.spawn(self, target, 1.0)
 		cam.global_position = target + Vector3(-2.2, 1.9, -2.2)
 		cam.look_at(target + Vector3(0.0, 1.0, 0.0), Vector3.UP)
+	elif _arg("--anim") != "":
+		# One animation, held at a chosen moment, from the game's own camera: the only way to judge a
+		# retarget is to see the limbs move under a real clip.
+		var ap := player.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		var tree := player.find_child("AnimStateTree", true, false) as AnimationTree
+		if tree != null:
+			tree.active = false
+		if ap != null:
+			print("[ANIM] names=", ap.get_animation_list())
+			var nm := _arg("--anim")
+			if ap.has_animation(nm):
+				ap.play(nm)
+			else:
+				print("[ANIM] missing ", nm)
+		cam.global_position = base + Vector3(-3.5, 1.85, 1.1)
+		cam.look_at(base + Vector3(0.5, 1.05, 0.0), Vector3.UP)
 	elif _arg("--gate") != "":
 		# the gate the main street runs through, from nine metres inside the town and a step off the
 		# axis, so the arch fills the frame and the near fire stands in it rather than behind the lens
@@ -1472,6 +1486,15 @@ func _shot_mode() -> void:
 		cam.look_at(base + Vector3(6.0, 1.5, 1.6), Vector3.UP)
 	cam.current = true
 	await get_tree().create_timer(0.5).timeout
+	if _arg("--anim") != "":
+		# hold the clip where the pose reads: a third of the way in
+		var ap2 := player.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		var hold := 0.32
+		if ap2 != null and ap2.has_animation(_arg("--anim")):
+			hold = maxf(ap2.get_animation(_arg("--anim")).length * 0.35, 0.05)
+			ap2.play(_arg("--anim"))
+			ap2.seek(hold, true)
+		await get_tree().create_timer(hold).timeout
 	var path := _arg("--shot")
 	if path == "":
 		path = "user://village.png"

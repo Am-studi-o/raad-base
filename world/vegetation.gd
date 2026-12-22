@@ -200,10 +200,15 @@ func _grass_spots(count: int, radius: float) -> Array:
 func _scatter_grass() -> void:
 	var a := _mesh("res://assets/nature/grass_wild_a.obj")
 	var b := _mesh("res://assets/nature/grass_wild_b.obj")
-	var mat := _foliage("res://assets/nature/grass_512.png", Color(0.31, 0.38, 0.17), 0.0, 0.0, true)
+	var mat := _foliage("res://assets/nature/grass_512.png", Color(0.42, 0.50, 0.24), 0.0, 0.0, true)
 	print("[VEG] grass_a=%s b=%s aabb_a=%s" % [str(a != null), str(b != null), str(a.get_aabb() if a != null else AABB())])
 	var sa := _grass_spots(2600, 74.0)
 	var sb := _grass_spots(2600, 74.0)
+	# a floor under the blades: unshaded cards still multiply the texture, and a dark texel at a
+	# grazing angle came out pure black in the art director's samples. Emission is that floor.
+	mat.emission_enabled = true
+	mat.emission = Color(0.22, 0.27, 0.12)
+	mat.emission_energy_multiplier = 1.0
 	_multimesh_h(a, mat, sa, 0.45, 0.85, "grass_a", GROUND_LAYER)
 	_multimesh_h(b, mat, sb, 0.40, 0.75, "grass_b", GROUND_LAYER)
 	grass_count = sa.size() + sb.size()
@@ -218,7 +223,7 @@ func _scatter_brush() -> void:
 	var rock := _mesh("res://assets/nature/rock_small.obj")
 	var boulder := _mesh("res://assets/nature/rock_medium.obj")
 	var rubble := _mesh("res://assets/nature/rubble_pile.obj")
-	var smat := _foliage("res://assets/nature/shrub_512.png", Color(0.24, 0.30, 0.15), 0.0, 0.0, true)
+	var smat := _foliage("res://assets/nature/shrub_512.png", Color(0.33, 0.41, 0.20), 0.0, 0.0, true)
 	var rmat := StandardMaterial3D.new()
 	rmat.albedo_color = Color(0.30, 0.30, 0.32)
 	rmat.roughness = 0.95
