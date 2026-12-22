@@ -13,6 +13,9 @@ var player: Node3D
 var village: Node3D
 var _summary := {}
 var _veg := {}
+## ?cam=front turns the camera half a turn around the hero so the front of the model, the shield
+## face and the sword can be judged from the live build.
+var _front_cam := false
 
 
 func _ready() -> void:
@@ -37,6 +40,14 @@ func _ready() -> void:
 	if OS.get_environment("RAAD_BENCH") != "":
 		_bench()
 		return
+	if OS.has_feature("web"):
+		var q := String(JavaScriptBridge.eval("window.location.search", true))
+		_front_cam = q.contains("cam=front")
+		if _front_cam:
+			var cam := player.find_child("FollowCam", true, false)
+			if cam:
+				cam.rotation.y += PI
+				print("[VILLAGE] cam=front: turned the follow camera around the hero")
 	_shot_mode()
 	if OS.get_environment("RAAD_PERF") != "":
 		_perf_probe()
@@ -341,6 +352,15 @@ func _spawn_enemies() -> void:
 		e.global_position = Vector3(base.x + cos(a) * 4.0, 0.2, base.z + RaadSpec.street_bow(base.x) + sin(a) * 4.0)
 		if "default_target" in e:
 			e.default_target = player
+	## One enemy down the street, in the camera's line of sight at spawn and turned to face the
+	## hero. Without it the textures on the other three can only be judged after a chase.
+	var front := ENEMY_SCENE.instantiate()
+	front.name = "EnemyFront"
+	group.add_child(front)
+	front.global_position = Vector3(base.x + 9.0, 0.2, base.z + RaadSpec.street_bow(base.x + 9.0))
+	front.rotation.y = PI * 0.5
+	if "default_target" in front:
+		front.default_target = player
 
 
 # ------------------------------------------------------------------ shots
