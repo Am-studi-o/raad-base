@@ -19,7 +19,9 @@ func _ready() -> void:
 	_lighting()
 	_build_world()
 	_spawn_player()
+	_weather_player()
 	_spawn_enemies()
+	_tidy_gui()
 	print("[VILLAGE] %s" % str(_summary))
 	print("[VILLAGE] veg=%s" % str(_veg))
 	_shot_mode()
@@ -105,6 +107,71 @@ func _spawn_player() -> void:
 	var start := RaadSpec.PLAYER_START
 	player.global_position = Vector3(start.x, start.y + 0.3, start.z + RaadSpec.street_bow(start.x))
 	player.rotation.y = -PI * 0.5
+
+
+## The base's placeholder hero is a cartoon character. Until the retargeted hero lands this pulls
+## its surfaces toward weathered iron - material overrides only, on the instantiated player, so no
+## protected file and nothing that has to be undone when the real model arrives.
+func _weather_player() -> void:
+	var shader := load("res://world/placeholder_iron.gdshader") as Shader
+	var stack: Array = [player]
+	var done := 0
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var src := mi.get_active_material(i)
+			if src == null:
+				continue
+			if src is StandardMaterial3D and (src as StandardMaterial3D).albedo_texture != null:
+				var m := ShaderMaterial.new()
+				m.shader = shader
+				m.set_shader_parameter("albedo_tex", (src as StandardMaterial3D).albedo_texture)
+				mi.set_surface_override_material(i, m)
+			else:
+				var s2 := (src.duplicate() as StandardMaterial3D)
+				if s2 != null:
+					var c := s2.albedo_color
+					var l := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
+					s2.albedo_color = Color(l, l, l).lerp(c, 0.2) * 0.55
+					s2.roughness = maxf(s2.roughness, 0.85)
+					s2.metallic = minf(s2.metallic, 0.2)
+					mi.set_surface_override_material(i, s2)
+			done += 1
+	print("[VILLAGE] player_surfaces_recoloured=%d" % done)
+	# one small cold key on the player only: the iron has to catch an edge or he reads as another
+	# dark body. Range is short, so it lights him and the cobbles at his feet, nothing else.
+	var key := OmniLight3D.new()
+	key.name = "PlaceholderKey"
+	key.light_color = Color(0.78, 0.86, 1.0)
+	key.light_energy = 1.6
+	key.omni_range = 3.4
+	key.omni_attenuation = 1.4
+	key.shadow_enabled = false
+	key.position = Vector3(0.0, 2.3, 0.6)
+	player.add_child(key)
+
+
+## The base puts the item slot at the lower left, where the touch stick lives: on a 390x844 phone the
+## two overlap. Moved here at runtime, so the base's own UI file stays untouched.
+func _tidy_gui() -> void:
+	var slot := player.get_node_or_null("GUI/CurrentItem") as Control
+	if slot == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	slot.anchor_left = 1.0
+	slot.anchor_right = 1.0
+	slot.anchor_top = 0.0
+	slot.anchor_bottom = 0.0
+	slot.offset_left = -150.0
+	slot.offset_right = -16.0
+	slot.offset_top = 96.0
+	slot.offset_bottom = 220.0
+	print("[VILLAGE] item_slot moved clear of the stick, viewport=%s" % str(vp))
 
 
 func _spawn_enemies() -> void:

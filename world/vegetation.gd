@@ -83,16 +83,22 @@ func _green(shade: float) -> StandardMaterial3D:
 
 ## Foliage cards: the OBJ grass and shrub are textured quads, not solid shapes. Without the alpha
 ## cutout they draw as green boxes standing in the street.
-func _foliage(tex: String, shade: float) -> StandardMaterial3D:
+func _foliage(tex: String, tint: Color, rim: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = load(tex)
-	m.albedo_color = Color(0.30 * shade, 0.44 * shade, 0.18 * shade)
+	m.albedo_color = tint
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	m.alpha_scissor_threshold = 0.42
 	m.roughness = 0.95
 	m.metallic = 0.0
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.vertex_color_use_as_albedo = false
+	if rim > 0.0:
+		# a rim is what separates a tree from a hole in the scene at night: without it the bark
+		# falls to pure black and the silhouette reads as a gap
+		m.rim_enabled = true
+		m.rim = rim
+		m.rim_tint = 0.55
 	return m
 
 
@@ -172,7 +178,7 @@ func _grass_spots(count: int, radius: float) -> Array:
 func _scatter_grass() -> void:
 	var a := _mesh("res://assets/nature/grass_wild_a.obj")
 	var b := _mesh("res://assets/nature/grass_wild_b.obj")
-	var mat := _foliage("res://assets/nature/grass_512.png", 1.35)
+	var mat := _foliage("res://assets/nature/grass_512.png", Color(0.26, 0.34, 0.13), 0.25)
 	print("[VEG] grass_a=%s b=%s aabb_a=%s" % [str(a != null), str(b != null), str(a.get_aabb() if a != null else AABB())])
 	var sa := _grass_spots(2600, 74.0)
 	var sb := _grass_spots(2600, 74.0)
@@ -187,13 +193,12 @@ func _scatter_brush() -> void:
 	var tree := _mesh("res://assets/nature/tree_dead_a.obj")
 	var rock := _mesh("res://assets/nature/rock_medium.obj")
 	var rubble := _mesh("res://assets/nature/rubble_pile.obj")
-	var smat := _foliage("res://assets/nature/shrub_512.png", 1.1)
+	var smat := _foliage("res://assets/nature/shrub_512.png", Color(0.15, 0.20, 0.10), 0.2)
 	var rmat := StandardMaterial3D.new()
-	rmat.albedo_color = Color(0.26, 0.26, 0.27)
+	rmat.albedo_color = Color(0.15, 0.15, 0.16)
 	rmat.roughness = 0.95
-	var tmat := StandardMaterial3D.new()
-	tmat.albedo_color = Color(0.19, 0.15, 0.11)
-	tmat.roughness = 0.95
+	# bark, not a flat colour: the dead trees were drawing as pure black cut-outs
+	var tmat := _foliage("res://assets/nature/bark_1024.png", Color(0.55, 0.44, 0.34), 0.85)
 	var ss := _grass_spots(320, 76.0)
 	var ss2 := _grass_spots(240, 76.0)
 	var rs := _grass_spots(220, 80.0)
