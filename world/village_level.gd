@@ -876,7 +876,10 @@ func _dress_hero() -> void:
 				continue
 			m.albedo_color = m.albedo_color * (HERO_TINT[key] as Color)
 			m.roughness = maxf(m.roughness, 0.85)
-			m.metallic = minf(m.metallic, 0.35)
+			# Metal without a reflection probe renders black: the same lesson the shield taught. The
+			# hero's plates are lit by their albedo and the moon, not by a metal response, so the
+			# metal response is switched off and the approved tints stay exactly as they are.
+			m.metallic = 0.0
 			mi.set_surface_override_material(i, m)
 			done += 1
 	print("[HERO] surfaces_dressed=%d" % done)
