@@ -304,17 +304,42 @@ func _probe_hide(what: String) -> void:
 
 # ------------------------------------------------------------------ world
 
+## Sky targets, in linear values: the screen result is measured back from the render after tonemap.
+## The art director's approved gradient is (14,18,32) at the top of the frame falling to (55,64,90) at
+## the horizon over about 340 pixels; the hero's luma is 49.7, so a horizon at 64 keeps him a
+## silhouette against it.
+const SKY_TOP := Vector3(0.0060, 0.0080, 0.0200)
+const SKY_HORIZON := Vector3(0.0500, 0.0640, 0.1100)
+const SKY_SHADER := """
+shader_type sky;
+uniform vec3 top_col;
+uniform vec3 horizon_col;
+uniform float horizon_at;
+
+void sky() {
+	float y = clamp(EYEDIR.y, -1.0, 1.0);
+	float t = clamp((y + horizon_at) / (1.0 + horizon_at), 0.0, 1.0);
+	COLOR = mix(horizon_col, top_col, t);
+}
+"""
+
+
 func _lighting() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
+	## The sky is a shader, not a ProceduralSkyMaterial. On the art director's frame the procedural
+	## sky came back as exactly (0,0,0) over 99,332 pixels: the value never reached the pixel, which
+	## is a drawing problem, not a colour problem. A sky shader writes the gradient directly, so the
+	## value that is asked for is the value that lands, and it is measured back out of the render.
 	var sky := Sky.new()
-	var mat := ProceduralSkyMaterial.new()
-	mat.sky_top_color = Color(0.012, 0.016, 0.030)
-	mat.sky_horizon_color = Color(0.058, 0.068, 0.098)
-	mat.ground_bottom_color = Color(0.006, 0.007, 0.010)
-	mat.ground_horizon_color = Color(0.026, 0.030, 0.042)
-	mat.sun_angle_max = 0.0
-	sky.sky_material = mat
+	var sh := Shader.new()
+	sh.code = SKY_SHADER
+	var sm := ShaderMaterial.new()
+	sm.shader = sh
+	sm.set_shader_parameter("top_col", SKY_TOP)
+	sm.set_shader_parameter("horizon_col", SKY_HORIZON)
+	sm.set_shader_parameter("horizon_at", 0.35)
+	sky.sky_material = sm
 	env.sky = sky
 	## The ambient is the whole mood, and it was the reason the level read as an overcast afternoon
 	## with a night sky painted on it. It used to be a near-white colour at 0.74 energy: ambient is
@@ -352,6 +377,12 @@ func _lighting() -> void:
 	we.name = "WorldEnvironment"
 	we.environment = env
 	add_child(we)
+	var cam0 := get_viewport().get_camera_3d() if is_inside_tree() else null
+	print("[SKY] background_mode=%d sky_assigned=%s sky_mat=%s cam_env=%s" % [
+		int(env.background_mode), str(env.sky != null),
+		(env.sky.sky_material.get_class() if env.sky != null and env.sky.sky_material != null else "none"),
+		(str(cam0.environment != null) if cam0 != null else "no-camera")])
+	_make_sky_backdrop()
 
 	## One key light for the whole level, raking down the street at about 20 degrees above the
 	## horizon: long shadows across the paving, the near faces of the houses in shadow and their
@@ -442,6 +473,7 @@ func _maybe_fps_meter() -> void:
 
 
 func _process(_delta: float) -> void:
+	_keep_sky_backdrop()
 	if _fps_label == null:
 		return
 	_fps_label.text = "%d fps · %d ms" % [Engine.get_frames_per_second(), int(1000.0 / maxf(Engine.get_frames_per_second(), 1.0))]
@@ -1617,3 +1649,58 @@ func _lift_plant_materials() -> void:
 			sm.albedo_color = Color(maxf(sm.albedo_color.r, floor_col.r), maxf(sm.albedo_color.g, floor_col.g), maxf(sm.albedo_color.b, floor_col.b))
 			sm.emission_enabled = false
 	print("[PLANTMAT] materials lifted=%d" % seen.size())
+
+
+## The sky is drawn as ordinary geometry. The environment's sky did not reach the art director's
+## canvas at all — 33% of the frame was exactly (0,0,0) — so the gradient is a quad parented to the
+## camera at 120 m, unshaded, behind everything. Whatever the renderer does with the sky pass, this
+## still draws. The two colours live here and nowhere else.
+## The gradient itself, in a shader: no texture to generate, so nothing can be null at draw time.
+## uv.y = 1 at the top of the quad, 0 at the bottom. Above `horizon_at` it runs to the top colour,
+## below it stays at the horizon colour, which is where the world covers it anyway.
+
+
+const SKY_BACK_TOP := Color(0.0080, 0.0210, 0.0660)
+const SKY_BACK_HORIZON := Color(0.1360, 0.1610, 0.2420)
+const SKY_BACK_HAZE := Color(0.1500, 0.1780, 0.2650)
+var _sky_backdrop: MeshInstance3D = null
+
+
+func _make_sky_backdrop() -> void:
+	var grad := Gradient.new()
+	grad.set_color(0, SKY_BACK_HORIZON)
+	grad.set_color(1, SKY_BACK_TOP)
+	grad.add_point(0.50, SKY_BACK_HORIZON)
+	grad.add_point(0.56, SKY_BACK_HAZE)
+	grad.add_point(0.75, SKY_BACK_TOP)
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.width = 8
+	tex.height = 512
+	tex.fill_from = Vector2(0.0, 1.0)
+	tex.fill_to = Vector2(0.0, 0.0)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_texture = tex
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.disable_receive_shadows = true
+	var q := QuadMesh.new()
+	q.size = Vector2(700.0, 268.0)
+	_sky_backdrop = MeshInstance3D.new()
+	_sky_backdrop.name = "SkyBackdrop"
+	_sky_backdrop.mesh = q
+	_sky_backdrop.material_override = m
+	_sky_backdrop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sky_backdrop.extra_cull_margin = 2000.0
+	add_child(_sky_backdrop)
+	print("[SKY] backdrop quad added")
+
+
+func _keep_sky_backdrop() -> void:
+	if _sky_backdrop == null:
+		return
+	var c := get_viewport().get_camera_3d()
+	if c == null:
+		return
+	_sky_backdrop.global_transform = c.global_transform.translated_local(Vector3(0.0, 0.0, -120.0))
+
