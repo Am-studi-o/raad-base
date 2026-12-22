@@ -36,6 +36,7 @@ signal target_cleared
 
 var current_cam_buffer = true
 var _portrait := false
+var _cam_log_frames := 0
 
 
 ## PORTRAIT: on a phone-shaped viewport the arm is shorter than the hero is tall and the frame
@@ -48,7 +49,7 @@ func _apply_framing() -> void:
 	if _portrait:
 		## The camera sits at min(spring, hit) and hit measures 2.00 m in the village, so the
 		## distance has to come in under that: 1.15 m puts the hero at roughly 37% of the frame.
-		spring_length = 1.15
+		spring_length = 3.15
 		vertical_offset = 1.7
 		if camera_3d:
 			## 72 keeps the hero around 40% of the frame without pushing the arm closer.
@@ -59,6 +60,7 @@ func _ready():
 	## The arm collides with street props and shrinks to a few centimetres, which crops the hero.
 	## A fixed arm length is worth more than collision handling in a demo: keep the frame.
 	collision_mask = 0
+	shape = null
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			
 	if follow_target.has_signal("strafe_toggled"): ## to avoid hard coding using a SignalSwitch
