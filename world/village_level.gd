@@ -81,6 +81,11 @@ func _ready() -> void:
 	for probe in ["nofoliage=1", "noroofs=1", "nowalls=1", "nonight=1", "nograss=1", "notrees=1", "nobrush=1"]:
 		if _query().contains(probe):
 			_probe_hide(probe.trim_suffix("=1").trim_prefix("no"))
+	## ?perf=1 puts the numbers on the screen so the game can be measured on the phone it will be
+	## played on. Nothing else changes: no lighting, no geometry, and the overlay is off unless the
+	## flag is in the URL.
+	if _query().contains("perf=1"):
+		_perf_overlay()
 	if _query().contains("noshadow=1"):
 		for n in find_children("*", "DirectionalLight3D", true, false):
 			(n as DirectionalLight3D).shadow_enabled = false
@@ -168,6 +173,49 @@ func _visibility_budget() -> void:
 			g.visibility_range_end_margin = 8.0
 			near += 1
 	print("[VILLAGE] visibility: %d props end at 38 m, %d large objects end at 80 m" % [near, far])
+
+
+## A big, readable frame readout in the top-left corner: fps, frame time, draw calls, primitives,
+## mesh count and the commit the page was built from. Built for a phone screenshot, so the text is
+## large, high contrast and ignores touches.
+func _perf_overlay() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "PerfOverlay"
+	layer.layer = 128
+	add_child(layer)
+	var label := Label.new()
+	label.name = "PerfLabel"
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_size_override("font_size", 26)
+	label.add_theme_color_override("font_color", Color(0.45, 1.0, 0.5))
+	label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.95))
+	label.add_theme_constant_override("shadow_offset_x", 3)
+	label.add_theme_constant_override("shadow_offset_y", 3)
+	label.position = Vector2(14.0, 44.0)
+	layer.add_child(label)
+	var commit := "?"
+	if OS.has_feature("web"):
+		commit = String(JavaScriptBridge.eval("(window.__COMMIT||'').slice(0,7)", true))
+	var meshes := 0
+	var stack: Array = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is MeshInstance3D or n is MultiMeshInstance3D:
+			meshes += 1
+	var timer := Timer.new()
+	timer.wait_time = 0.25
+	timer.autostart = true
+	add_child(timer)
+	timer.timeout.connect(func():
+		var fps := Performance.get_monitor(Performance.TIME_FPS)
+		var ms := 1000.0 / maxf(fps, 0.001)
+		label.text = "%d fps   %d ms\ndraws %d   prims %d\nmeshes %d   %s" % [
+			int(round(fps)), int(round(ms)),
+			int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+			int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
+			meshes, commit])
 
 
 ## Hides one category of the level for a measurement. Foliage is the first suspect: grass, bushes and
