@@ -6,7 +6,6 @@
 [ext_resource type="Script" path="res://player/player_anim_tree.gd" id="3_f2g20"]
 [ext_resource type="Script" path="res://player/equipment_system/equipment_system.gd" id="4_bebk6"]
 [ext_resource type="PackedScene" uid="uid://dva7owhrl4wew" path="res://player/equipment_system/equipment/sword.tscn" id="5_d7elj"]
-[ext_resource type="Script" path="res://tools/dump_equipment.gd" id="99_dump"]
 [ext_resource type="PackedScene" uid="uid://cppm5fkbguoqx" path="res://player/equipment_system/equipment/Ax.tscn" id="6_iekbc"]
 [ext_resource type="AudioStream" uid="uid://c318jpy76ckxp" path="res://audio/SoundFX/hit/hit_blunt_02.wav" id="6_poyxp"]
 [ext_resource type="Script" path="res://audio/SoundFXSystem.gd" id="6_wnkxc"]
@@ -1828,6 +1827,7 @@ external_skeleton = NodePath("../../knight_manny/GeneralSkeleton")
 transform = Transform3D(0.0014642, 0.00341032, -0.999993, -0.0666676, -0.997769, -0.00350057, -0.997774, 0.0666723, -0.00123349, -0.120301, 0.214743, -0.165111)
 
 [node name="Ax" parent="WeaponSystem/BackBone/BackPivot" instance=ExtResource("6_iekbc")]
+visible = false
 collision_layer = 0
 
 [node name="WeaponHitTarget" type="AudioStreamPlayer3D" parent="WeaponSystem" node_paths=PackedStringArray("triggering_node")]
@@ -1852,9 +1852,6 @@ skeleton = NodePath("../..")
 script = ExtResource("26_bvh58")
 lifetime = 0.0
 origin_node = NodePath("../RightHand/HandPivot")
-
-[node name="EquipmentDump" type="Node" parent="."]
-script = ExtResource("99_dump")
 
 [node name="GadgetSystem" type="Node3D" parent="." node_paths=PackedStringArray("player_node", "held_mount_point", "stored_mount_point")]
 script = ExtResource("4_bebk6")
