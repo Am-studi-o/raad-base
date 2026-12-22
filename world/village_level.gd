@@ -20,6 +20,11 @@ var _front_cam := false
 
 
 func _ready() -> void:
+	## ?empty=1 answers one question only: how fast is an empty Godot scene in the same browser
+	## that renders this village at about one frame a second? A camera, one plane, one light.
+	if _query().contains("empty=1"):
+		_empty_scene()
+		return
 	_lighting()
 	_build_world()
 	_fix_materials()
@@ -59,6 +64,40 @@ func _ready() -> void:
 	_shot_mode()
 	if OS.get_environment("RAAD_PERF") != "":
 		_perf_probe()
+
+
+## The page's query string, or "" outside the web export.
+func _query() -> String:
+	if not OS.has_feature("web"):
+		return ""
+	return String(JavaScriptBridge.eval("window.location.search", true))
+
+
+## A deliberately empty scene: the baseline that separates "this browser is slow" from "this level
+## is heavy". Camera, one plane, one light, nothing else.
+func _empty_scene() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.20, 0.25, 0.30)
+	var we := WorldEnvironment.new()
+	we.name = "EmptyEnv"
+	we.environment = env
+	add_child(we)
+	var cam := Camera3D.new()
+	cam.name = "EmptyCam"
+	cam.position = Vector3(0.0, 3.0, 8.0)
+	add_child(cam)
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(40.0, 40.0)
+	var mi := MeshInstance3D.new()
+	mi.name = "EmptyPlane"
+	mi.mesh = plane
+	add_child(mi)
+	var sun := DirectionalLight3D.new()
+	sun.name = "EmptySun"
+	sun.rotation_degrees = Vector3(-50.0, -30.0, 0.0)
+	add_child(sun)
+	print("[VILLAGE] empty=1: camera, plane and one light only")
 
 
 # ------------------------------------------------------------------ world
