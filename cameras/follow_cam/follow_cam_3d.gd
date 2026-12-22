@@ -34,7 +34,7 @@ var look_target : Node3D
 @export var aim_spring_length :float = .7
 ## Portrait-only shoulder offset, in metres at the camera. Calibrated so the front enemy's whole
 ## body clears the touch button column.
-@export var portrait_h_offset :float = 0.62
+@export var portrait_h_offset :float = 0.25
 signal target_cleared
 
 var current_cam_buffer = true
@@ -60,7 +60,7 @@ func _apply_framing() -> void:
 	if _portrait:
 		## The camera sits at min(spring, hit) and hit measures 2.00 m in the village, so the
 		## distance has to come in under that: 1.15 m puts the hero at roughly 37% of the frame.
-		spring_length = 3.15
+		spring_length = 3.8
 		vertical_offset = 1.7
 		if camera_3d:
 			## 72 keeps the hero around 40% of the frame without pushing the arm closer.

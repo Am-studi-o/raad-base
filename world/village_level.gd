@@ -787,6 +787,38 @@ func _refine_front_enemy(e: Node3D) -> void:
 	print("[VILLAGE] no clear spot for the front enemy: keeping the default (rejected=%d)" % rejected)
 
 
+## The camera's own spring length, for the acceptance line.
+func spring_of_cam() -> float:
+	var fc := get_tree().root.find_child("FollowCam", true, false)
+	if fc == null:
+		return -1.0
+	return float(fc.get("spring_length"))
+
+
+## A node's screen rectangle: the eight corners of every mesh box under it, projected and unioned.
+func _node_screen_box(cam: Camera3D, node: Node3D) -> Rect2:
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	var found := false
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m == null or m.mesh == null or not m.is_visible_in_tree():
+			continue
+		var box: AABB = m.get_aabb()
+		var xf: Transform3D = m.global_transform
+		for i in 8:
+			var w: Vector3 = xf * box.get_endpoint(i)
+			if cam.is_position_behind(w):
+				continue
+			var sp2: Vector2 = cam.unproject_position(w)
+			lo = Vector2(minf(lo.x, sp2.x), minf(lo.y, sp2.y))
+			hi = Vector2(maxf(hi.x, sp2.x), maxf(hi.y, sp2.y))
+			found = true
+	if not found:
+		return Rect2(Vector2.ZERO, Vector2.ZERO)
+	return Rect2(lo, hi - lo)
+
+
 ## A body's screen rectangle: the four corners of a box around it, projected. The centre alone says
 ## nothing about whether a shoulder or a button is covering it.
 func _screen_box(cam: Camera3D, feet: Vector3, half_width: float, height: float) -> Rect2:
@@ -964,34 +996,30 @@ func _shot_mode() -> void:
 		var pp := _arg("--shot")
 		if pp == "":
 			pp = "user://play.png"
-		## Is the front enemy actually beside the hero on screen, or behind him? Measure it in
-		## pixels: the hero's own width is the bar the enemy's offset has to clear.
+		## Acceptance, in pixels: the hero fully inside the frame and clear of the controls, the
+		## enemy clear of the controls, the two boxes not touching, and enough separation to read
+		## as two bodies. Every value is measured from the real mesh bounds, not a guess.
 		var cam3 := get_viewport().get_camera_3d()
 		var front := find_child("EnemyFront", true, false) as Node3D
 		if cam3 != null and front != null and player != null:
-			var mid: Vector3 = player.global_position + Vector3(0, 0.9, 0)
-			var rx: Vector3 = cam3.global_transform.basis.x
-			var ec: Vector2 = cam3.unproject_position(front.global_position + Vector3(0, 0.9, 0))
-			var hc: Vector2 = cam3.unproject_position(mid)
-			var hl: Vector2 = cam3.unproject_position(mid - rx * 0.45)
-			var hr: Vector2 = cam3.unproject_position(mid + rx * 0.45)
-			var hero_w: float = absf(hr.x - hl.x)
-			var sep: float = absf(ec.x - hc.x)
-			print("[SHOT] enemy_px=(%.0f,%.0f) hero_px=(%.0f,%.0f) sep=%.1f hero_w=%.1f ok=%s" % [ec.x, ec.y, hc.x, hc.y, sep, hero_w, str(sep >= hero_w * 1.1)])
-		if cam3 != null and front != null and player != null:
-			var eb: Rect2 = _screen_box(cam3, front.global_position, 0.45, 1.9)
-			var hb: Rect2 = _screen_box(cam3, player.global_position, 0.55, 1.85)
+			var vs2: Vector2 = get_viewport().get_visible_rect().size
 			var tc := get_tree().root.find_child("TouchControls", true, false)
-			var btn_left := -1.0
+			var btn_left := vs2.x * 0.79 - 12.0
 			if tc != null:
 				for c in tc.find_children("*", "Control", true, false):
 					var cc := c as Control
 					if cc != null and cc.visible and cc.size.x > 30.0 and cc.size.y > 30.0:
-						btn_left = cc.global_position.x if btn_left < 0.0 else minf(btn_left, cc.global_position.x)
-			var vs2: Vector2 = get_viewport().get_visible_rect().size
-			if btn_left < 0.0:
-				btn_left = vs2.x * 0.79 - 12.0
-			print("[SHOT] enemy_box=(%.0f..%.0f, %.0f..%.0f) hero_box=(%.0f..%.0f, %.0f..%.0f) buttons_left_edge=%.0f clear_x=%s" % [eb.position.x, eb.end.x, eb.position.y, eb.end.y, hb.position.x, hb.end.x, hb.position.y, hb.end.y, btn_left, str(eb.end.x <= btn_left - 18.0)])
+						btn_left = minf(btn_left, cc.global_position.x)
+			var hb: Rect2 = _node_screen_box(cam3, player as Node3D)
+			var eb: Rect2 = _node_screen_box(cam3, front)
+			var hero_w: float = hb.size.x
+			var sep: float = absf((eb.position.x + eb.size.x * 0.5) - (hb.position.x + hero_w * 0.5))
+			var clipped: bool = hb.position.x < 8.0 or hb.end.x > vs2.x - 8.0
+			var under: bool = hb.end.x > btn_left - 8.0
+			var eclear: bool = eb.end.x <= btn_left - 12.0
+			var overlap: bool = hb.intersects(eb)
+			var good: bool = (not clipped) and (not under) and eclear and (not overlap) and sep >= hero_w * 0.8
+			print("[SHOT] hero_box=(%.0f..%.0f) vp_x=%.0f clipped=%s under_buttons=%s | enemy_box=(%.0f..%.0f) clear_of_buttons=%s | overlap=%s sep=%.1f hero_w=%.1f ok=%s spring=%.2f h_offset=%.2f buttons_left_edge=%.0f" % [hb.position.x, hb.end.x, vs2.x, str(clipped), str(under), eb.position.x, eb.end.x, str(eclear), str(overlap), sep, hero_w, str(good), spring_of_cam(), cam3.h_offset, btn_left])
 		var pimg := get_viewport().get_texture().get_image()
 		var perr := pimg.save_png(pp)
 		print("[VILLAGE] play shot=%s err=%d size=%dx%d" % [pp, perr, pimg.get_width(), pimg.get_height()])
