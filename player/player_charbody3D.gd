@@ -1,5 +1,27 @@
 extends CharacterBody3D
 
+## The clip library addresses bones as %GeneralSkeleton:<Bone>. Godot's importer names the hero's
+## skeleton node "Skeleton3D", so every track misses silently and the hero stands at rest. Rename
+## it before any child's _ready runs, and hide the glb's own weapon/shield attachment nodes so the
+## scene's sword and shield are the only ones drawn.
+func _bind_hero_rig() -> void:
+	for n in find_children("*", "Skeleton3D", true, false):
+		var sk := n as Skeleton3D
+		if sk.name != "GeneralSkeleton":
+			sk.name = "GeneralSkeleton"
+		sk.unique_name_in_owner = true
+		for hand_name in ["RightHand", "LeftHand"]:
+			var hand := sk.find_child(hand_name, true, false)
+			if hand == null:
+				continue
+			for extra in hand.get_children():
+				if extra.name in ["Weapon", "Shield"]:
+					(extra as Node3D).visible = false
+		break
+
+func _enter_tree() -> void:
+	_bind_hero_rig()
+
 @onready var sensor_cast : ShapeCast3D
 @export var animation_tree : AnimationTree
 @onready var anim_length = .5 # updates as new animnations start
