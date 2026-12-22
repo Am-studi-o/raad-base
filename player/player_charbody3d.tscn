@@ -42,6 +42,7 @@
 [ext_resource type="Resource" uid="uid://8ujj54t15t8d" path="res://player/item_system/items/potion.tres" id="34_xeucu"]
 [ext_resource type="Script" path="res://ui/item_slot.gd" id="36_vymyb"]
 [ext_resource type="Script" path="res://ui/health_bar.gd" id="38_auti3"]
+[ext_resource type="Script" path="res://ui/hud_health.gd" id="39_hudhealth"]
 [ext_resource type="Script" path="res://enemy/health_system.gd" id="41_x7csm"]
 [ext_resource type="PackedScene" path="res://player/player_interact_sensors/sensor_cast.tscn" id="44_gyr7x"]
 
@@ -2072,47 +2073,15 @@ text = "##"
 label_settings = SubResource("LabelSettings_kgyw0")
 horizontal_alignment = 1
 
-[node name="HealthBar" type="Control" parent="GUI"]
+[node name="HealthBar" type="Control" parent="GUI" node_paths=PackedStringArray("health_system")]
 layout_mode = 3
 anchors_preset = 0
-offset_left = 16.0
+offset_left = 12.0
 offset_top = 12.0
-offset_right = 276.0
-offset_bottom = 60.0
-
-[node name="NinePatchRect" type="NinePatchRect" parent="GUI/HealthBar"]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = 11.0
-offset_top = 13.0
-offset_right = 234.0
-offset_bottom = 5.0
-grow_horizontal = 2
-grow_vertical = 2
-texture = ExtResource("32_sdjc6")
-patch_margin_left = 16
-patch_margin_top = 16
-patch_margin_right = 16
-patch_margin_bottom = 16
-
-[node name="MarginContainer" type="MarginContainer" parent="GUI/HealthBar"]
-show_behind_parent = true
-layout_mode = 0
-offset_right = 40.0
-offset_bottom = 40.0
-theme_override_constants/margin_left = 16
-theme_override_constants/margin_top = 16
-
-[node name="HealthBar" type="TextureProgressBar" parent="GUI/HealthBar/MarginContainer" node_paths=PackedStringArray("health_system")]
-layout_mode = 2
-max_value = 5.0
-value = 2.0
-texture_under = SubResource("GradientTexture2D_yy2j2")
-texture_progress = SubResource("GradientTexture2D_hctwx")
-script = ExtResource("38_auti3")
-health_system = NodePath("../../../../HealthSystem")
+offset_right = 378.0
+offset_bottom = 30.0
+script = ExtResource("39_hudhealth")
+health_system = NodePath("../../HealthSystem")
 
 [node name="SignalSwitch" type="Node" parent="GUI" node_paths=PackedStringArray("signaling_node")]
 script = ExtResource("17_xborg")
