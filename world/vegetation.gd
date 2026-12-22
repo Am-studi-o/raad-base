@@ -223,7 +223,12 @@ func _scatter_brush() -> void:
 	var rock := _mesh("res://assets/nature/rock_small.obj")
 	var boulder := _mesh("res://assets/nature/rock_medium.obj")
 	var rubble := _mesh("res://assets/nature/rubble_pile.obj")
-	var smat := _foliage("res://assets/nature/shrub_512.png", Color(0.33, 0.41, 0.20), 0.0, 0.0, true)
+	var smat := _foliage("res://assets/nature/shrub_512.png", Color(0.40, 0.48, 0.24), 0.0, 0.0, true)
+	# the art director measured whole bushes at (0,0,0) with only the bottom edge green: the brush
+	# material had no floor under it, so every dark texel went to pure black. Same floor as the grass.
+	smat.emission_enabled = true
+	smat.emission = Color(0.24, 0.30, 0.13)
+	smat.emission_energy_multiplier = 1.0
 	var rmat := StandardMaterial3D.new()
 	rmat.albedo_color = Color(0.30, 0.30, 0.32)
 	rmat.roughness = 0.95
