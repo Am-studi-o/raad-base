@@ -320,6 +320,7 @@ func _on_target_cleared():
 
 func attack():
 	trigger_event("attack_started")
+	_play_attack_clip()
 	
 func attack_strong():
 	if busy or dodging:
@@ -574,3 +575,23 @@ func calc_direction() -> Vector3 :
 	var new_direction = (current_camera.global_transform.basis.z * input_dir.y + \
 	current_camera.global_transform.basis.x * input_dir.x)
 	return new_direction
+
+
+## The animation tree never travels in this scene, so the attack is played straight on the
+## AnimationPlayer: the clip runs once, then playback returns to the idle clip.
+var _attack_playing := false
+
+func _play_attack_clip() -> void:
+	if _attack_playing:
+		return
+	var ap := find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if ap == null:
+		return
+	if not ap.has_animation("MeleeLib/SlashL1"):
+		return
+	_attack_playing = true
+	ap.play("MeleeLib/SlashL1")
+	await ap.animation_finished
+	_attack_playing = false
+	if ap.has_animation("MeleeLib/LightIdle"):
+		ap.play("MeleeLib/LightIdle")
