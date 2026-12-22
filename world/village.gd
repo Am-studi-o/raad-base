@@ -556,6 +556,53 @@ const PBR := {
 	"Beige": ["plastered_wall_02", 2.4],
 	"RoofTiles": ["clay_roof_tiles", 3.4],
 }
+## The pack's measured per-set parameters: tile_scale is 1 / metres per tile, straight from
+## manifest.csv, and the two roof tints are the night values the pack ships.
+const PBR_SETS := {
+	"castle_wall_slates": [0.40, 0.70, 0.95, 1.0, Color(1, 1, 1)],
+	"stone_wall_04": [0.59, 0.68, 0.92, 1.0, Color(1, 1, 1)],
+	"clay_roof_tiles": [0.40, 0.60, 0.88, 1.0, Color(1.25, 1.10, 0.95)],
+	"roof_slates_02": [0.33, 0.45, 0.80, 1.0, Color(0.95, 0.98, 1.05)],
+	"dark_planks": [0.50, 0.55, 0.85, 1.0, Color(1, 1, 1)],
+	"medieval_wood": [0.50, 0.60, 0.88, 1.0, Color(1.10, 1.05, 1.00)],
+	"reed_roof_04": [0.40, 0.85, 1.00, 1.0, Color(1, 1, 1)],
+	"thatch_roof_angled": [1.85, 0.85, 1.00, 1.0, Color(1, 1, 1)],
+	"cobblestone_floor_04": [0.67, 0.60, 0.92, 1.0, Color(1, 1, 1)],
+	"plastered_wall_02": [0.45, 0.80, 0.96, 0.7, Color(1, 1, 1)],
+	"beige_wall_001": [0.33, 0.80, 0.96, 1.0, Color(1, 1, 1)],
+	"rusty_metal_04": [0.50, 0.45, 0.85, 1.0, Color(1, 1, 1)],
+}
+const PBR_SHADER := "res://assets/pbr/shaders/raad_pbr_single_axis.gdshader"
+static var _shader_cache := {}
+
+
+## Single-axis PBR: four texture samples, no UVs and no tangents needed, so it lands on the kit
+## geometry as-is. The full triplanar is twelve samples for the same pixels on flat faces.
+static func pbr_shader_mat(set_name: String) -> ShaderMaterial:
+	if _shader_cache.has(set_name):
+		return _shader_cache[set_name]
+	var sh := load(PBR_SHADER) as Shader
+	if sh == null:
+		return null
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("albedo_tex", _pbr_tex(set_name, "diffuse"))
+	m.set_shader_parameter("normal_tex", _pbr_tex(set_name, "normal_gl"))
+	m.set_shader_parameter("roughness_tex", _pbr_tex(set_name, "roughness"))
+	m.set_shader_parameter("ao_tex", _pbr_tex(set_name, "ao"))
+	var e: Array = PBR_SETS.get(set_name, [0.5, 0.6, 0.9, 1.0, Color(1, 1, 1)])
+	m.set_shader_parameter("tile_scale", float(e[0]))
+	m.set_shader_parameter("rough_low", float(e[1]))
+	m.set_shader_parameter("rough_high", float(e[2]))
+	m.set_shader_parameter("normal_strength", float(e[3]))
+	m.set_shader_parameter("tint", e[4])
+	m.set_shader_parameter("ao_strength", 0.85)
+	m.set_shader_parameter("rough_variation", 0.4)
+	m.set_shader_parameter("grime", 0.10)
+	_shader_cache[set_name] = m
+	return m
+
+
 static var _pbr_cache := {}
 static var _mat_cache := {}
 
@@ -600,6 +647,10 @@ func _dress_pbr(root: Node) -> void:
 			var entry: Array = PBR[key]
 			var set_name: String = entry[0]
 			var tile: float = entry[1]
+			var smat := pbr_shader_mat(set_name)
+			if smat != null:
+				mmi.set_surface_override_material(i, smat)
+				continue
 			if _mat_cache.has(set_name):
 				mmi.set_surface_override_material(i, _mat_cache[set_name])
 				continue
@@ -839,6 +890,9 @@ func _torch(pos: Vector3) -> void:
 
 	# the head is the ported fire system: moving flame, smoke, sparks and a flickering light. The old
 	# glowing ball read as a lantern bulb, not as fire.
+	if OS.get_environment("RAAD_NOFIRE") != "":
+		props += 1
+		return
 	var fire := RaadFire.spawn(self, pos + Vector3(0, 2.02, 0), 0.95)
 	fire.name = "TorchFire"
 	props += 1

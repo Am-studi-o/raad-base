@@ -148,7 +148,6 @@ func _puffs(amount: int, life: float, mesh: Mesh, start: Color, end: Color, rise
 	p.preprocess = life
 	p.local_coords = false
 	p.emitting = true
-	p.draw_pass_1 = mesh
 
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -158,15 +157,14 @@ func _puffs(amount: int, life: float, mesh: Mesh, start: Color, end: Color, rise
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	mat.vertex_color_use_as_albedo = true
 	mat.albedo_texture = soft_texture()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.disable_receive_shadows = true
-	# a PrimitiveMesh has no surface materials: assigning one through surface_set_material is a
-	# silent no-op that leaves the particle draw pass with a null material, which is 1500 console
-	# errors a run on the deployed build
+	# a PrimitiveMesh carries its material on the mesh itself; surface_set_material on it is a silent
+	# no-op that leaves the particle draw pass with a null material
 	if mesh is PrimitiveMesh:
 		(mesh as PrimitiveMesh).material = mat
 	else:
 		mesh.surface_set_material(0, mat)
+	p.draw_pass_1 = mesh
 
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE

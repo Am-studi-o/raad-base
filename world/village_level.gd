@@ -170,6 +170,7 @@ func _fix_materials() -> void:
 	var stack: Array = [village]
 	var pale := 0
 	var trees := 0
+	var blank := 0
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
 		for c in n.get_children():
@@ -183,6 +184,15 @@ func _fix_materials() -> void:
 		for i in mi.mesh.get_surface_count():
 			var m := mi.get_active_material(i) as StandardMaterial3D
 			if m == null:
+				# a surface with no material makes the renderer ask for instance shader parameters
+				# on a null material, once per frame, for ever: that was 1200+ console errors a run
+				if mi.get_surface_override_material(i) == null:
+					var plain := StandardMaterial3D.new()
+					plain.albedo_color = Color(0.34, 0.32, 0.29)
+					plain.roughness = 0.95
+					plain.metallic = 0.0
+					mi.set_surface_override_material(i, plain)
+					blank += 1
 				continue
 			var d := m.duplicate() as StandardMaterial3D
 			if d == null:
@@ -200,7 +210,7 @@ func _fix_materials() -> void:
 				d.rim_tint = 0.5
 				trees += 1
 			mi.set_surface_override_material(i, d)
-	print("[VILLAGE] pale_surfaces_darkened=%d tree_surfaces_rimmed=%d" % [pale, trees])
+	print("[VILLAGE] pale_surfaces_darkened=%d tree_surfaces_rimmed=%d blank_surfaces_filled=%d" % [pale, trees, blank])
 
 
 ## The base's placeholder hero is a cartoon character. Until the retargeted hero lands this pulls
