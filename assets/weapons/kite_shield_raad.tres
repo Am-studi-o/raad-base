@@ -1,10 +1,13 @@
-[gd_resource type="StandardMaterial3D" format=3]
+[gd_resource type="StandardMaterial3D" load_steps=2 format=3]
+
+[ext_resource type="Texture2D" path="res://assets/weapons/RAAD_KiteShield_LOD1__tex_kite-shield_lod1_color.png" id="1_raadcol"]
 
 [resource]
 resource_name = "KiteShieldRaad"
-albedo_color = Color(0.14, 0.105, 0.08, 1)
-metallic = 0.1
-metallic_specular = 0.4
+albedo_texture = ExtResource("1_raadcol")
+albedo_color = Color(0.58, 0.58, 0.62, 1)
+metallic = 0.0
+metallic_specular = 0.45
 roughness = 0.72
 rim_enabled = true
 rim = 0.35
