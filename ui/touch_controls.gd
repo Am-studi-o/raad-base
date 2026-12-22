@@ -60,10 +60,12 @@ func _apply_camera_framing(vp: Vector2) -> void:
 	if vp.y > vp.x:
 		camera.fov = 80.0
 		cam.spring_length = 3.2
+		cam.aim_spring_length = 1.8
 		camera.h_offset = 0.15
 	else:
 		camera.fov = 75.0
 		cam.spring_length = 2.6
+		cam.aim_spring_length = 1.2
 		camera.h_offset = 0.6
 
 func _vp() -> Vector2:
