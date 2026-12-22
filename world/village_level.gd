@@ -694,6 +694,11 @@ func _spawn_enemies() -> void:
 	front.rotation.y = player.rotation.y + PI
 	if "default_target" in front:
 		front.default_target = player
+	## This one is scenery the player can see from the first frame, not a guard: it holds its spot
+	## at eight metres until the hero walks up to it. With the shared twelve-metre notice range it
+	## charged on spawn and was on top of the hero before the page had settled.
+	if "detect_range" in front:
+		front.detect_range = 5.0
 	_add_enemy_light(front)
 	_refine_front_enemy(front)
 	get_tree().create_timer(1.0).timeout.connect(func(): _diag_enemy(front))
@@ -731,27 +736,50 @@ func _refine_front_enemy(e: Node3D) -> void:
 	## frame cuts. The street is not flat either, so every candidate stands on the ground found
 	## under it, never on a fixed height.
 	var distances: Array[float] = [8.0, 7.0, 9.0]
-	var angles: Array[float] = [0.0, 6.0, -6.0, 12.0, -12.0, 16.0, -16.0]
+	## The hero is a metre wide at 3.6 m in a 39 degree frame: an enemy closer to the axis than
+	## about sixteen degrees sits behind him, so the widest angle that still fits the frame wins.
+	var angles: Array[float] = [16.0, -16.0, 18.0, -18.0, 12.0, -12.0, 6.0, -6.0, 0.0]
 	var rejected := 0
-	for a in angles:
-		for d in distances:
-			var dir: Vector3 = axis.rotated(Vector3.UP, deg_to_rad(a))
-			var probe: Vector3 = origin + dir * d
-			var ground := _ground_y(space, probe.x, probe.z, origin.y, exclude)
-			if ground < -999.0:
-				rejected += 1
-				continue
-			var p := Vector3(probe.x, ground + 0.05, probe.z)
-			if not _spot_clear(space, origin, p, exclude):
-				rejected += 1
-				continue
-			e.global_position = p
-			e.rotation.y = atan2(player.global_position.x - p.x, player.global_position.z - p.z)
-			var off_axis := rad_to_deg(absf(atan2(origin.distance_to(Vector3(p.x, origin.y, p.z)) * sin(deg_to_rad(a)), d)))
-			print("[VILLAGE] EnemyFront at %s cam_dist=%.2f ground=%.2f angle=%.0f off_axis=%.1f" % [str(p), origin.distance_to(p), ground, a, off_axis])
-			return
-	## A fallback, not a fault: the enemy is already standing at its default spot and the level is
-	## fine. push_error here failed the CI smoke, which treats any console error as a failure.
+	for strict in [true, false]:
+		for a in angles:
+			for d in distances:
+				var dir: Vector3 = axis.rotated(Vector3.UP, deg_to_rad(a))
+				var probe: Vector3 = origin + dir * d
+				var ground := _ground_y(space, probe.x, probe.z, origin.y, exclude)
+				if ground < -999.0:
+					rejected += 1
+					continue
+				var p := Vector3(probe.x, ground + 0.05, probe.z)
+				if not _spot_clear(space, origin, p, exclude):
+					rejected += 1
+					continue
+				## Clear in the world is not enough: the enemy has to land on a free part of the screen.
+				## The right-hand column is the touch buttons and the top-left is the item slot, so a
+				## spot there is a spot behind a control. Measured in pixels, against the hero's own
+				## width, so "beside him" is a number and not an opinion.
+				var mid: Vector3 = player.global_position + Vector3(0, 0.9, 0)
+				var rx: Vector3 = cam.global_transform.basis.x
+				var hs: Vector2 = cam.unproject_position(mid)
+				var hl: Vector2 = cam.unproject_position(mid - rx * 0.45)
+				var hr: Vector2 = cam.unproject_position(mid + rx * 0.45)
+				var hero_w: float = absf(hr.x - hl.x)
+				var sp: Vector2 = cam.unproject_position(p + Vector3(0, 0.9, 0))
+				## No overlap with the hero is the rule: his half width plus the enemy's own, with a
+				## margin. The controls only disqualify a spot on the strict pass, so a cluttered
+				## street still gets an enemy rather than none.
+				if absf(sp.x - hs.x) < hero_w * 0.5 + 24.0:
+					rejected += 1
+					continue
+				if strict and (sp.x < 26.0 or sp.x > 300.0 or sp.y < 210.0 or sp.y > 640.0):
+					rejected += 1
+					continue
+				e.global_position = p
+				e.rotation.y = atan2(player.global_position.x - p.x, player.global_position.z - p.z)
+				var off_axis := rad_to_deg(absf(atan2(origin.distance_to(Vector3(p.x, origin.y, p.z)) * sin(deg_to_rad(a)), d)))
+				print("[VILLAGE] EnemyFront at %s cam_dist=%.2f ground=%.2f angle=%.0f off_axis=%.1f screen=(%.0f,%.0f) hero_w=%.0f sep=%.0f" % [str(p), origin.distance_to(p), ground, a, off_axis, sp.x, sp.y, hero_w, absf(sp.x - hs.x)])
+				return
+		## A fallback, not a fault: the enemy is already standing at its default spot and the level is
+		## fine. push_error here failed the CI smoke, which treats any console error as a failure.
 	print("[VILLAGE] no clear spot for the front enemy: keeping the default (rejected=%d)" % rejected)
 
 
@@ -917,6 +945,20 @@ func _shot_mode() -> void:
 		var pp := _arg("--shot")
 		if pp == "":
 			pp = "user://play.png"
+		## Is the front enemy actually beside the hero on screen, or behind him? Measure it in
+		## pixels: the hero's own width is the bar the enemy's offset has to clear.
+		var cam3 := get_viewport().get_camera_3d()
+		var front := find_child("EnemyFront", true, false) as Node3D
+		if cam3 != null and front != null and player != null:
+			var mid: Vector3 = player.global_position + Vector3(0, 0.9, 0)
+			var rx: Vector3 = cam3.global_transform.basis.x
+			var ec: Vector2 = cam3.unproject_position(front.global_position + Vector3(0, 0.9, 0))
+			var hc: Vector2 = cam3.unproject_position(mid)
+			var hl: Vector2 = cam3.unproject_position(mid - rx * 0.45)
+			var hr: Vector2 = cam3.unproject_position(mid + rx * 0.45)
+			var hero_w: float = absf(hr.x - hl.x)
+			var sep: float = absf(ec.x - hc.x)
+			print("[SHOT] enemy_px=(%.0f,%.0f) hero_px=(%.0f,%.0f) sep=%.1f hero_w=%.1f ok=%s" % [ec.x, ec.y, hc.x, hc.y, sep, hero_w, str(sep >= hero_w * 1.1)])
 		var pimg := get_viewport().get_texture().get_image()
 		var perr := pimg.save_png(pp)
 		print("[VILLAGE] play shot=%s err=%d size=%dx%d" % [pp, perr, pimg.get_width(), pimg.get_height()])
