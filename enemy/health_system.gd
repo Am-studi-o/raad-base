@@ -33,6 +33,7 @@ var _centre_offset := Vector3.INF
 ## bars never overlap each other or the touch column.
 static var _dists := {}
 var _last_ok := false
+var _bar_diag := false
 var _dead := false
 
 signal health_updated(new_health)
@@ -40,6 +41,8 @@ signal died
 
 func _ready() -> void:
 	current_health = total_health
+	if not _bar_diag and OS.has_feature("web"):
+		_bar_diag = String(JavaScriptBridge.eval("window.location.search", true)).contains("bardiag=1")
 	if hit_reporting_node:
 		if hit_reporting_node.has_signal(damage_signal):
 			hit_reporting_node.connect(damage_signal, _on_damage_signal)
@@ -175,7 +178,15 @@ func _place_bar() -> bool:
 		q.collide_with_areas = false
 		if host is CollisionObject3D:
 			q.exclude = [(host as CollisionObject3D).get_rid()]
-		if not space.intersect_ray(q).is_empty():
+		var blocked := space.intersect_ray(q)
+		## Temporary diagnosis, on only when the page asks for it with ?bardiag=1: who owns this
+		## bar, where it and its host sit, and what the occlusion ray actually hit.
+		if _bar_diag:
+			print("[BARDIAG] host=%s host_pos=%s bar_world=%s cam=%s dist=%.1f ray=%s" % [
+				str(host.name), str(host.global_position), str(world), str(cam.global_position),
+				cam.global_position.distance_to(world),
+				("clear" if blocked.is_empty() else "hit " + str(blocked.collider.name) + " at " + str(blocked.position))])
+		if not blocked.is_empty():
 			health_bar_control.hide()
 			return false
 	var screenspace := cam.unproject_position(world)
