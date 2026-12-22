@@ -416,6 +416,7 @@ func _build_world() -> void:
 	veg.name = "Vegetation"
 	add_child(veg)
 	_lift_plant_materials.call_deferred()
+	_darken_ground_materials.call_deferred()
 	_veg = veg.build()
 
 
@@ -1648,10 +1649,62 @@ func _lift_plant_materials() -> void:
 			if not seen.has(key):
 				seen[key] = true
 				print("[PLANTMAT] node=%s tex=%s albedo=%.2f/%.2f/%.2f emission_was=%s" % [mi.name, tex_name, sm.albedo_color.r, sm.albedo_color.g, sm.albedo_color.b, str(sm.emission_enabled)])
-			var floor_col := Color(0.42, 0.50, 0.26)
+			var floor_col := Color(0.280, 0.333, 0.243)
 			sm.albedo_color = Color(maxf(sm.albedo_color.r, floor_col.r), maxf(sm.albedo_color.g, floor_col.g), maxf(sm.albedo_color.b, floor_col.b))
 			sm.emission_enabled = false
 	print("[PLANTMAT] materials lifted=%d" % seen.size())
+
+
+## The ground and the streets read a shade bright for a night street: fifteen per cent off them,
+## nothing off the walls and roofs, because the strip of sky over the roofline is what makes the
+## hero silhouette work. Applied once per material instance, so a material shared by several meshes
+## is not multiplied twice.
+const GROUND_DARKEN := 0.85
+const GROUND_TEX := ["grass_ground", "cobblestone"]
+
+
+func _darken_ground_materials() -> void:
+	var stack: Array = [self]
+	var seen := {}
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var mi := n as GeometryInstance3D
+		if mi == null:
+			continue
+		var mats: Array = []
+		if mi.material_override != null:
+			mats.append(mi.material_override)
+		if mi is MultiMeshInstance3D:
+			var mm := (mi as MultiMeshInstance3D).multimesh
+			if mm != null and mm.mesh != null:
+				for i in mm.mesh.get_surface_count():
+					mats.append(mm.mesh.surface_get_material(i))
+		var m3 := mi as MeshInstance3D
+		if m3 != null and m3.mesh != null:
+			for i in m3.mesh.get_surface_count():
+				mats.append(m3.get_active_material(i))
+		for mat in mats:
+			var sm := mat as StandardMaterial3D
+			if sm == null or sm.albedo_texture == null:
+				continue
+			var key := sm.get_instance_id()
+			if seen.has(key):
+				continue
+			var tex_name := String(sm.albedo_texture.resource_path).to_lower()
+			var ground := false
+			for k in GROUND_TEX:
+				if tex_name.contains(k):
+					ground = true
+					break
+			if not ground:
+				continue
+			seen[key] = true
+			var before := sm.albedo_color
+			sm.albedo_color = Color(before.r * GROUND_DARKEN, before.g * GROUND_DARKEN, before.b * GROUND_DARKEN)
+			print("[GROUND] node=%s tex=%s %.2f/%.2f/%.2f -> %.2f/%.2f/%.2f" % [mi.name, tex_name, before.r, before.g, before.b, sm.albedo_color.r, sm.albedo_color.g, sm.albedo_color.b])
+	print("[GROUND] materials darkened=%d" % seen.size())
 
 
 ## The sky is drawn as ordinary geometry. The environment's sky did not reach the art director's
@@ -1663,7 +1716,7 @@ func _lift_plant_materials() -> void:
 ## below it stays at the horizon colour, which is where the world covers it anyway.
 
 
-const SKY_BACK_TOP := Color(0.0080, 0.0210, 0.0660)
+const SKY_BACK_TOP := Color(0.0135, 0.0400, 0.0860)
 const SKY_BACK_HORIZON := Color(0.1360, 0.1610, 0.2420)
 const SKY_BACK_HAZE := Color(0.1500, 0.1780, 0.2650)
 var _sky_backdrop: MeshInstance3D = null
