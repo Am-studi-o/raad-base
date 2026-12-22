@@ -1716,7 +1716,7 @@ func _darken_ground_materials() -> void:
 ## below it stays at the horizon colour, which is where the world covers it anyway.
 
 
-const SKY_BACK_TOP := Color(0.0135, 0.0400, 0.0860)
+const SKY_BACK_TOP := Color(0.0900, 0.1600, 0.2500)
 const SKY_BACK_HORIZON := Color(0.1360, 0.1610, 0.2420)
 const SKY_BACK_HAZE := Color(0.1500, 0.1780, 0.2650)
 var _sky_backdrop: MeshInstance3D = null
