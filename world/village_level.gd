@@ -18,12 +18,17 @@ var _veg := {}
 func _ready() -> void:
 	_lighting()
 	_build_world()
+	_fix_materials()
 	_spawn_player()
 	_weather_player()
 	_spawn_enemies()
 	_tidy_gui()
 	print("[VILLAGE] %s" % str(_summary))
 	print("[VILLAGE] veg=%s" % str(_veg))
+	if _arg("--diag") != "":
+		_diag_bright()
+		get_tree().quit(0)
+		return
 	_shot_mode()
 
 
@@ -86,6 +91,9 @@ func _lighting() -> void:
 	rim.light_energy = 1.05
 	rim.rotation = Vector3(deg_to_rad(-22.0), deg_to_rad(150.0), 0.0)
 	rim.shadow_enabled = false
+	# layer 2 is ground cover: grass and brush take the moon and the fill, never this rim, which is
+	# strong enough (1.05) to turn a blade edge into a white spark at distance
+	rim.light_cull_mask = 0xFFFFF & ~(1 << 1)
 	add_child(rim)
 
 
@@ -94,6 +102,8 @@ func _build_world() -> void:
 	village.name = "Village"
 	add_child(village)
 	_summary = village.build()
+	if OS.get_environment("RAAD_NOVEG") != "":
+		return
 	var veg: Node3D = load("res://world/vegetation.gd").new()
 	veg.name = "Vegetation"
 	add_child(veg)
@@ -107,6 +117,47 @@ func _spawn_player() -> void:
 	var start := RaadSpec.PLAYER_START
 	player.global_position = Vector3(start.x, start.y + 0.3, start.z + RaadSpec.street_bow(start.x))
 	player.rotation.y = -PI * 0.5
+
+
+## Two material passes over the village, aimed by name and by what the material is:
+## 1. A prop whose material has no texture and a bright albedo is a placeholder: under moonlight it
+##    reads as paper litter on the ground. Those get pulled down to a night value.
+## 2. Every tree gets a rim, near or far, so the ones beyond the light do not read as black holes.
+func _fix_materials() -> void:
+	var stack: Array = [village]
+	var pale := 0
+	var trees := 0
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var nm := String(n.name).to_lower()
+		if nm.contains("flame") or nm.contains("fire") or nm.contains("glow") or nm.contains("torch") or nm.contains("lantern"):
+			continue
+		for i in mi.mesh.get_surface_count():
+			var m := mi.get_active_material(i) as StandardMaterial3D
+			if m == null:
+				continue
+			var d := m.duplicate() as StandardMaterial3D
+			if d == null:
+				continue
+			if d.emission_enabled:
+				continue
+			var l := d.albedo_color.r * 0.299 + d.albedo_color.g * 0.587 + d.albedo_color.b * 0.114
+			if d.albedo_texture == null and l > 0.42:
+				d.albedo_color = d.albedo_color * 0.32
+				d.roughness = maxf(d.roughness, 0.9)
+				pale += 1
+			if nm.contains("tree"):
+				d.rim_enabled = true
+				d.rim = 0.85
+				d.rim_tint = 0.5
+				trees += 1
+			mi.set_surface_override_material(i, d)
+	print("[VILLAGE] pale_surfaces_darkened=%d tree_surfaces_rimmed=%d" % [pale, trees])
 
 
 ## The base's placeholder hero is a cartoon character. Until the retargeted hero lands this pulls
@@ -163,15 +214,61 @@ func _tidy_gui() -> void:
 	if slot == null:
 		return
 	var vp := get_viewport().get_visible_rect().size
-	slot.anchor_left = 1.0
-	slot.anchor_right = 1.0
+	# same button scale the base's touch controls use, so the HUD and the buttons agree
+	var s: float = clampf(minf(vp.x, vp.y) / 420.0, 0.85, 1.6)
+	# the safe area, not a fixed offset: on a notched phone the top inset is real
+	var top_inset := 0.0
+	if DisplayServer.get_name() != "headless":
+		var sa := DisplayServer.get_display_safe_area()
+		var win := DisplayServer.window_get_size()
+		if win.y > 0 and sa.size.y > 0:
+			top_inset = float(sa.position.y) * (vp.y / float(win.y))
+	var top := top_inset + 12.0
+	top = maxf(top, _hud_top(vp, slot) + 10.0)
+	var box: float = 96.0 * s
+	slot.anchor_left = 0.0
+	slot.anchor_right = 0.0
 	slot.anchor_top = 0.0
 	slot.anchor_bottom = 0.0
-	slot.offset_left = -150.0
-	slot.offset_right = -16.0
-	slot.offset_top = 96.0
-	slot.offset_bottom = 220.0
-	print("[VILLAGE] item_slot moved clear of the stick, viewport=%s" % str(vp))
+	slot.offset_left = 16.0
+	slot.offset_right = 16.0 + box
+	slot.offset_top = top
+	slot.offset_bottom = top + box
+	print("[VILLAGE] item_slot rect=%s viewport=%s scale=%.2f hud_top=%.1f" % [str(slot.get_global_rect()), str(vp), s, top])
+	if OS.get_environment("RAAD_GUIDIAG") != "":
+		var g := player.get_node_or_null("GUI")
+		if g != null:
+			_dump_gui(g, "")
+
+
+func _dump_gui(n: Node, ind: String) -> void:
+	for c in n.get_children():
+		if c is Control:
+			print("[GUI] %s%s rect=%s vis=%s" % [ind, c.name, str((c as Control).get_global_rect()), str((c as Control).visible)])
+			_dump_gui(c, ind + "  ")
+
+
+## The bottom edge of everything already sitting in the top-left of the HUD: the health bar and its
+## frame. The item slot sits under that, so it clears the HUD at any aspect ratio instead of at the
+## one resolution a fixed offset was tuned for.
+func _hud_top(vp: Vector2, slot: Control) -> float:
+	var g := player.get_node_or_null("GUI")
+	if g == null:
+		return 0.0
+	var bottom := 0.0
+	var stack: Array = [g]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var ctl := n as Control
+		if ctl == null or ctl == slot or not ctl.visible:
+			continue
+		var r := ctl.get_global_rect()
+		# top band only: anything lower belongs to the stick or the button column
+		if r.position.y < vp.y * 0.30 and r.position.x < vp.x * 0.80 and r.size.y > 0.0:
+			bottom = maxf(bottom, r.end.y)
+	return bottom
 
 
 func _spawn_enemies() -> void:
@@ -190,6 +287,25 @@ func _spawn_enemies() -> void:
 
 
 # ------------------------------------------------------------------ shots
+
+## Diagnostic: every mesh that is bright and has no texture is a placeholder that will read as paper
+## litter under moonlight. Prints the node path so the fix can be aimed at the right object.
+func _diag_bright() -> void:
+	var stack: Array = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var m := mi.get_active_material(0) as StandardMaterial3D
+		if m == null:
+			continue
+		var bright := m.albedo_color.r * 0.299 + m.albedo_color.g * 0.587 + m.albedo_color.b * 0.114
+		if m.albedo_texture == null and bright > 0.45:
+			print("[BRIGHT] %s mat=%s albedo=%s" % [str(mi.get_path()), m.resource_name, str(m.albedo_color)])
+
 
 func _arg(flag: String) -> String:
 	for a in OS.get_cmdline_user_args():

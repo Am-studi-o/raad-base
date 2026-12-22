@@ -11,6 +11,8 @@ const MOAT_OUTER := 46.0
 const MOAT_Y := 0.02
 # the village sits away from the castle: greenery follows the streets, the moat follows the keep
 const VILLAGE := Vector2(30.0, 17.0)
+## ground cover light layer: the rim light skips it (see _multimesh)
+const GROUND_LAYER := 2
 
 var grass_count := 0
 var shrub_count := 0
@@ -23,8 +25,11 @@ var _t := 0.0
 
 func build() -> Dictionary:
 	_build_moat()
-	_scatter_grass()
-	_scatter_brush()
+	var only := OS.get_environment("RAAD_VEGONLY")
+	if only != "brush":
+		_scatter_grass()
+	if only != "grass":
+		_scatter_brush()
 	return {"water": water, "grass": grass_count, "shrubs": shrub_count, "trees": tree_count, "rocks": rock_count}
 
 
@@ -83,7 +88,7 @@ func _green(shade: float) -> StandardMaterial3D:
 
 ## Foliage cards: the OBJ grass and shrub are textured quads, not solid shapes. Without the alpha
 ## cutout they draw as green boxes standing in the street.
-func _foliage(tex: String, tint: Color, rim: float) -> StandardMaterial3D:
+func _foliage(tex: String, tint: Color, rim: float, emit: float = 0.0, unshaded: bool = false) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = load(tex)
 	m.albedo_color = tint
@@ -93,12 +98,25 @@ func _foliage(tex: String, tint: Color, rim: float) -> StandardMaterial3D:
 	m.metallic = 0.0
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.vertex_color_use_as_albedo = false
+	# a blade has no gloss: leaving the default specular on thousands of cards puts a white sheen
+	# on the field that reads as paper litter from twenty metres away
+	m.metallic_specular = 0.0
+	if unshaded:
+		# ground cover at night is a tone, not a lighting problem: shaded blades lit only by the
+		# ambient term go black, and the rim light turns them white. Unshaded keeps one olive tone
+		# at every distance for one draw call and no light cost on the Mali.
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	if rim > 0.0:
 		# a rim is what separates a tree from a hole in the scene at night: without it the bark
 		# falls to pure black and the silhouette reads as a gap
 		m.rim_enabled = true
 		m.rim = rim
 		m.rim_tint = 0.55
+	if emit > 0.0:
+		m.emission_enabled = true
+		m.emission_texture = load(tex)
+		m.emission = Color(1.0, 0.92, 0.82)
+		m.emission_energy_multiplier = emit
 	return m
 
 
@@ -111,14 +129,14 @@ func _mesh(path: String) -> Mesh:
 
 ## Instances are scaled to a real world height, measured from the mesh, so a kit that arrives in
 ## centimetres and one that arrives in metres both land at the size the field needs.
-func _multimesh_h(mesh: Mesh, mat: Material, spots: Array, h_min: float, h_max: float) -> void:
+func _multimesh_h(mesh: Mesh, mat: Material, spots: Array, h_min: float, h_max: float, label: String = "", layer: int = 1) -> void:
 	if mesh == null or spots.is_empty():
 		return
 	var src := maxf(0.001, mesh.get_aabb().size.y)
-	_multimesh(mesh, mat, spots, h_min / src, h_max / src, false)
+	_multimesh(mesh, mat, spots, h_min / src, h_max / src, false, label, layer)
 
 
-func _multimesh(mesh: Mesh, mat: Material, spots: Array, s_min: float, s_max: float, sway: bool) -> void:
+func _multimesh(mesh: Mesh, mat: Material, spots: Array, s_min: float, s_max: float, sway: bool, label: String = "", layer: int = 1) -> void:
 	if mesh == null or spots.is_empty():
 		return
 	var mm := MultiMesh.new()
@@ -133,8 +151,12 @@ func _multimesh(mesh: Mesh, mat: Material, spots: Array, s_min: float, s_max: fl
 		var b := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(s, s, s))
 		mm.set_instance_transform(i, Transform3D(b, p))
 	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "Veg_%s" % (label if label != "" else "group")
 	mmi.multimesh = mm
 	mmi.material_override = mat
+	# layer 2 is "ground cover": the rim light skips that layer, so grass and brush are lit by the
+	# moon and the fill only. The rim is what turns a blade into a white spark at distance.
+	mmi.layers = layer
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# a MultiMesh without a custom AABB is culled by its mesh's own bounds, which drops the whole
 	# field the moment the origin leaves the frustum: this is why the grass vanished
@@ -178,12 +200,12 @@ func _grass_spots(count: int, radius: float) -> Array:
 func _scatter_grass() -> void:
 	var a := _mesh("res://assets/nature/grass_wild_a.obj")
 	var b := _mesh("res://assets/nature/grass_wild_b.obj")
-	var mat := _foliage("res://assets/nature/grass_512.png", Color(0.26, 0.34, 0.13), 0.25)
+	var mat := _foliage("res://assets/nature/grass_512.png", Color(0.31, 0.38, 0.17), 0.0, 0.0, true)
 	print("[VEG] grass_a=%s b=%s aabb_a=%s" % [str(a != null), str(b != null), str(a.get_aabb() if a != null else AABB())])
 	var sa := _grass_spots(2600, 74.0)
 	var sb := _grass_spots(2600, 74.0)
-	_multimesh_h(a, mat, sa, 0.45, 0.85)
-	_multimesh_h(b, mat, sb, 0.40, 0.75)
+	_multimesh_h(a, mat, sa, 0.45, 0.85, "grass_a", GROUND_LAYER)
+	_multimesh_h(b, mat, sb, 0.40, 0.75, "grass_b", GROUND_LAYER)
 	grass_count = sa.size() + sb.size()
 
 
@@ -193,22 +215,22 @@ func _scatter_brush() -> void:
 	var tree := _mesh("res://assets/nature/tree_dead_a.obj")
 	var rock := _mesh("res://assets/nature/rock_medium.obj")
 	var rubble := _mesh("res://assets/nature/rubble_pile.obj")
-	var smat := _foliage("res://assets/nature/shrub_512.png", Color(0.15, 0.20, 0.10), 0.2)
+	var smat := _foliage("res://assets/nature/shrub_512.png", Color(0.24, 0.30, 0.15), 0.0, 0.0, true)
 	var rmat := StandardMaterial3D.new()
-	rmat.albedo_color = Color(0.15, 0.15, 0.16)
+	rmat.albedo_color = Color(0.30, 0.30, 0.32)
 	rmat.roughness = 0.95
 	# bark, not a flat colour: the dead trees were drawing as pure black cut-outs
-	var tmat := _foliage("res://assets/nature/bark_1024.png", Color(0.55, 0.44, 0.34), 0.85)
+	var tmat := _foliage("res://assets/nature/bark_1024.png", Color(0.55, 0.46, 0.36), 0.55, 0.08)
 	var ss := _grass_spots(320, 76.0)
 	var ss2 := _grass_spots(240, 76.0)
 	var rs := _grass_spots(220, 80.0)
 	var ts := _grass_spots(110, 76.0)
 	var rbs := _grass_spots(90, 60.0)
-	_multimesh_h(shrub, smat, ss, 0.55, 1.05)
-	_multimesh_h(shrub2, smat, ss2, 0.45, 0.95)
-	_multimesh_h(rock, rmat, rs, 0.30, 0.75)
-	_multimesh_h(rubble, rmat, rbs, 0.45, 0.95)
-	_multimesh_h(tree, tmat, ts, 4.6, 7.8)
+	_multimesh_h(shrub, smat, ss, 0.55, 1.05, "shrub_a", GROUND_LAYER)
+	_multimesh_h(shrub2, smat, ss2, 0.45, 0.95, "shrub_b", GROUND_LAYER)
+	_multimesh_h(rock, rmat, rs, 0.30, 0.75, "rock", GROUND_LAYER)
+	_multimesh_h(rubble, rmat, rbs, 0.45, 0.95, "rubble", GROUND_LAYER)
+	_multimesh_h(tree, tmat, ts, 4.6, 7.8, "tree")
 	shrub_count = ss.size() + ss2.size()
 	rock_count = rs.size() + rbs.size()
 	tree_count = ts.size()
