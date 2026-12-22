@@ -11,8 +11,16 @@ extends RefCounted
 const STONE := "old_stone_wall"
 
 
+## The ruins wear their own copy of the stone, a shade darker and cooler than the rampart they stand
+## against: same grain, different block, so a wall and a ruin do not read as one repeated surface.
+static var _variant: StandardMaterial3D = null
+
 static func _stone_mat() -> StandardMaterial3D:
-	return RaadBuildings.pbr_world(STONE)
+	if _variant == null:
+		_variant = RaadBuildings.pbr_world(STONE).duplicate() as StandardMaterial3D
+		if _variant != null:
+			_variant.albedo_color = Color(0.42, 0.44, 0.49)
+	return _variant if _variant != null else RaadBuildings.pbr_world(STONE)
 
 
 static func _world(origin: Vector3, yaw: float, p: Vector3) -> Vector3:

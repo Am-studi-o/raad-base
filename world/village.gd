@@ -896,8 +896,25 @@ func _build_ruins() -> void:
 	boxes += RaadArchitecture.column(self, Vector3(41.5, 0, 18.9), 0.0, 3.1, 0.40, 9)
 	# a fire on each side of the gate: the arch is the way into the town, and the player has to see
 	# it before walking through it
-	_torch(Vector3(-27.4, 0, 4.9))
-	_torch(Vector3(-27.4, 0, -4.9))
+	for zs in [-1.0, 1.0]:
+		var fp := Vector3(-27.4, 0, zs * 4.9)
+		var post := MeshInstance3D.new()
+		var post_mesh := BoxMesh.new()
+		post_mesh.size = Vector3(0.16, 2.6, 0.16)
+		post.mesh = post_mesh
+		post.material_override = _mat_wood
+		post.position = fp + Vector3(0, 1.3, 0)
+		add_child(post)
+		RaadFire.spawn(self, fp + Vector3(0, 2.6, 0), 1.9)
+		# a real lamp, not just the flame card: the gate's stone has to catch the fire or the way
+		# into the town is a silhouette you cannot read
+		var lamp := OmniLight3D.new()
+		lamp.position = fp + Vector3(0, 2.5, 0)
+		lamp.light_color = Color(1.0, 0.60, 0.30)
+		lamp.light_energy = 3.2
+		lamp.omni_range = 17.0
+		lamp.shadow_enabled = false
+		add_child(lamp)
 	for b in boxes:
 		_add_box_collider(self, b, "Collider_Ruin")
 	props += boxes.size()

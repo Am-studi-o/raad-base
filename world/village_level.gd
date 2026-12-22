@@ -1371,8 +1371,8 @@ func _shot_mode() -> void:
 		cam.look_at(Vector3(-29.5, 6.0, 0.0), Vector3.UP)
 	elif _arg("--arcade") != "":
 		# the arcade with no roof behind it, from the street side
-		cam.global_position = Vector3(15.0, 3.0, 2.5)
-		cam.look_at(Vector3(16.0, 3.2, -12.4), Vector3.UP)
+		cam.global_position = Vector3(7.0, 2.4, -6.0)
+		cam.look_at(Vector3(20.0, 3.4, -12.4), Vector3.UP)
 	elif _arg("--hero") != "":
 		cam.global_position = base + Vector3(-6.5, 2.6, 0.2)
 		cam.look_at(base + Vector3(1.2, 1.1, 0.0), Vector3.UP)

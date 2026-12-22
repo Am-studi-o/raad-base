@@ -62,7 +62,7 @@ static func pbr_world(id: String) -> StandardMaterial3D:
 		m.roughness_texture = load(rough)
 	m.uv1_triplanar = true
 	m.uv1_world_triplanar = true
-	m.uv1_scale = Vector3(0.45, 0.45, 0.45)
+	m.uv1_scale = Vector3(0.22, 0.22, 0.22)
 	m.roughness = 1.0
 	m.metallic = 0.0
 	m.albedo_color = NIGHT_TINT
