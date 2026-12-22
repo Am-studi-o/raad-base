@@ -53,6 +53,17 @@ func _ready():
 		
 	if camera_3d:
 		camera_3d.current = true
+
+	## PORTRAIT: on a phone-shaped viewport the arm is shorter than the hero is tall and the frame
+	## crops him, so use fixed, generous values there instead of anything derived from the level.
+	var vp_size = get_viewport().get_visible_rect().size
+	var aspect = vp_size.x / max(vp_size.y, 1.0)
+	if aspect < 1.0:
+		spring_length = 4.0
+		vertical_offset = 1.8
+		if camera_3d:
+			camera_3d.fov = 85.0
+	print("[CAM] vp=%s aspect=%.2f spring=%.2f hit=%.2f h_off=%.2f v_off=%.2f fov=%.1f" % [str(vp_size), aspect, spring_length, get_hit_length(), camera_3d.h_offset if camera_3d else -1.0, vertical_offset, camera_3d.fov if camera_3d else -1.0])
 	
 	target_cleared.connect(_on_target_cleared)
 	
