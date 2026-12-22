@@ -307,7 +307,7 @@ func _lighting() -> void:
 	## Cold ambient on purpose: with the torch lights gone the level read as a warm studio lamp. A
 	## cold 6500K ambient puts the stone back on the cold side of the frame, so the fire cards and
 	## the hero's key stay the only warm thing in it. Costs nothing: ambient is not a light pass.
-	env.ambient_light_color = Color(0.55, 0.68, 1.0)
+	env.ambient_light_color = Color(0.80, 0.74, 0.70)
 	env.ambient_light_energy = 0.74
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 0.86
