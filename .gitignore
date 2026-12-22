@@ -1,3 +1,9 @@
 .godot/
 build/
 *.tmp
+
+# Leftovers from an older rig import: nothing in the project references them, and the hero
+# renders from the textures embedded in knight_manny.glb. Kept out of the repo so they cannot
+# be committed by accident.
+assets/characters/knight_manny_rig_*.jpg
+assets/characters/knight_manny_rig_*.jpg.import
