@@ -133,7 +133,28 @@ func _place_bar() -> void:
 	if cam == null:
 		return
 	var world := host.global_position + Vector3(0.0, bar_height, 0.0)
+	## A bar belongs over a body the player can see. Behind the lens, or behind a stall, it reads as
+	## a red stripe floating across the touch buttons with nothing under it.
+	if cam.is_position_behind(world):
+		health_bar_control.hide()
+		return
+	var space := host.get_world_3d().direct_space_state
+	if space != null:
+		var q := PhysicsRayQueryParameters3D.create(cam.global_position, world)
+		q.collide_with_areas = false
+		if host is CollisionObject3D:
+			q.exclude = [(host as CollisionObject3D).get_rid()]
+		if not space.intersect_ray(q).is_empty():
+			health_bar_control.hide()
+			return
 	var screenspace := cam.unproject_position(world)
+	var vp := get_viewport().get_visible_rect().size
+	## The right-hand column is the touch buttons and the top strip is the hero's own bar: a bar
+	## that would land on either is not drawn at all, because a HUD element over a control is worse
+	## than a bar that is missing.
+	if screenspace.x < 40.0 or screenspace.x > vp.x - 100.0 or screenspace.y < 56.0 or screenspace.y > vp.y * 0.82:
+		health_bar_control.hide()
+		return
 	health_bar_control.position = screenspace
 	health_bar_control.show()
 

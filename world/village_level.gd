@@ -413,20 +413,97 @@ func _spawn_enemies() -> void:
 		e.global_position = Vector3(base.x + cos(a) * 4.0, 0.2, base.z + RaadSpec.street_bow(base.x) + sin(a) * 4.0)
 		if "default_target" in e:
 			e.default_target = player
-	## One enemy on the camera's own axis, close enough that a portrait frame cannot miss it: at
+	## One enemy in front of the hero, close enough that a portrait frame cannot miss it: at
 	## 390x844 the horizontal field is about 39 degrees, so anything past +-1.4 m of the axis at
-	## 4 m falls outside the picture. Placed from the player's forward vector, not from a guess at
-	## which way the street runs.
-	var fwd := -player.global_transform.basis.z
-	var spot := player.global_position + fwd * 7.0
+	## 4 m falls outside the picture. The default spot needs no physics query at all, because the
+	## level must build even when every probe below fails; _refine_front_enemy moves it onto the
+	## camera axis a few frames later, where nothing stands between it and the lens.
 	var front := ENEMY_SCENE.instantiate()
 	front.name = "EnemyFront"
 	group.add_child(front)
-	front.global_position = Vector3(spot.x, player.global_position.y + 0.2, spot.z)
+	var fwd: Vector3 = -player.global_transform.basis.z
+	fwd.y = 0.0
+	var spot: Vector3 = player.global_position + fwd.normalized() * 8.0
+	spot.y = 0.05
+	front.global_position = spot
 	front.rotation.y = player.rotation.y + PI
 	if "default_target" in front:
 		front.default_target = player
+	_refine_front_enemy(front)
 	get_tree().create_timer(1.0).timeout.connect(func(): _diag_enemy(front))
+
+
+## Moves the front enemy onto the camera axis, 7 to 9 m out, at a spot with the ground under it and
+## a clear line to the lens. Runs after _ready has finished: anything that goes wrong here leaves
+## the enemy on its default spot and the level untouched. Nothing in this function may be allowed
+## to stop the world from building.
+func _refine_front_enemy(e: Node3D) -> void:
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	if e == null or not is_instance_valid(e):
+		return
+	var cam := player.find_child("Camera3D", true, false) as Camera3D
+	if cam == null:
+		push_error("[VILLAGE] no camera: the front enemy keeps its default spot")
+		return
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		push_error("[VILLAGE] no physics space: the front enemy keeps its default spot")
+		return
+	var exclude: Array[RID] = []
+	if player is CollisionObject3D:
+		exclude.append((player as CollisionObject3D).get_rid())
+	if e is CollisionObject3D:
+		exclude.append((e as CollisionObject3D).get_rid())
+	var axis: Vector3 = -cam.global_transform.basis.z
+	axis.y = 0.0
+	axis = axis.normalized()
+	var side := Vector3(-axis.z, 0.0, axis.x)
+	var origin: Vector3 = cam.global_position
+	var distances: Array[float] = [8.0, 7.0, 9.0]
+	var offsets: Array[float] = [0.0, 0.8, -0.8, 1.4, -1.4]
+	var tries := 0
+	for d in distances:
+		for off in offsets:
+			if tries >= 15:
+				break
+			tries += 1
+			var candidate: Vector3 = origin + axis * d + side * off
+			candidate.y = 0.05
+			if not _spot_clear(space, origin, candidate, exclude):
+				continue
+			e.global_position = candidate
+			e.rotation.y = atan2(player.global_position.x - candidate.x, player.global_position.z - candidate.z)
+			print("[VILLAGE] EnemyFront at %s (d=%.1f off=%.1f)" % [str(candidate), d, off])
+			return
+	push_error("[VILLAGE] no clear spot for the front enemy: keeping the default")
+
+
+## True when an enemy can stand at p with the ground under it, room for a body and nothing between
+## it and the camera at origin. Every value here is typed: a Variant operand in a `:=` is a parse
+## error in GDScript, and a parse error in this file is a level that never builds.
+func _spot_clear(space: PhysicsDirectSpaceState3D, origin: Vector3, p: Vector3, exclude: Array[RID]) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, p.y + 0.6, p.z), Vector3(p.x, p.y - 1.0, p.z))
+	q.exclude = exclude
+	var floor_hit := space.intersect_ray(q)
+	if floor_hit.is_empty():
+		return false
+	if str(floor_hit.collider.name) != "GroundBody":
+		return false
+	var box := BoxShape3D.new()
+	box.size = Vector3(0.7, 1.7, 0.7)
+	var shape := PhysicsShapeQueryParameters3D.new()
+	shape.shape = box
+	shape.transform = Transform3D(Basis(), Vector3(p.x, p.y + 0.9, p.z))
+	shape.exclude = exclude
+	for r in space.intersect_shape(shape, 4):
+		var nm: String = str(r.collider.name)
+		if nm != "GroundBody":
+			return false
+	var sight := PhysicsRayQueryParameters3D.create(origin, Vector3(p.x, p.y + 1.0, p.z))
+	sight.exclude = exclude
+	return space.intersect_ray(sight).is_empty()
 
 
 # ------------------------------------------------------------------ shots
