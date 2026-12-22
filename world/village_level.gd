@@ -8,6 +8,10 @@ extends Node3D
 
 const PLAYER_SCENE := preload("res://player/player_charbody3d.tscn")
 const ENEMY_SCENE := preload("res://enemy/enemy_base_root_motion.tscn")
+## The front enemy is scenery until the hero walks up to it, so it does not use the shared
+## CombatConfig.DETECT_RANGE (twelve metres): at eight metres that range made it charge on spawn
+## and stand on top of the hero before the page had settled. One named value, in one place.
+const FRONT_ENEMY_DETECT_RANGE : float = 3.5
 const ENEMY_LIGHT := preload("res://enemy/enemy_light.gd")
 
 var player: Node3D
@@ -698,7 +702,7 @@ func _spawn_enemies() -> void:
 	## at eight metres until the hero walks up to it. With the shared twelve-metre notice range it
 	## charged on spawn and was on top of the hero before the page had settled.
 	if "detect_range" in front:
-		front.detect_range = 5.0
+		front.detect_range = FRONT_ENEMY_DETECT_RANGE
 	_add_enemy_light(front)
 	_refine_front_enemy(front)
 	get_tree().create_timer(1.0).timeout.connect(func(): _diag_enemy(front))
@@ -781,6 +785,21 @@ func _refine_front_enemy(e: Node3D) -> void:
 		## A fallback, not a fault: the enemy is already standing at its default spot and the level is
 		## fine. push_error here failed the CI smoke, which treats any console error as a failure.
 	print("[VILLAGE] no clear spot for the front enemy: keeping the default (rejected=%d)" % rejected)
+
+
+## A body's screen rectangle: the four corners of a box around it, projected. The centre alone says
+## nothing about whether a shoulder or a button is covering it.
+func _screen_box(cam: Camera3D, feet: Vector3, half_width: float, height: float) -> Rect2:
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for sx in [-1.0, 1.0]:
+		for sy in [0.0, height]:
+			for sz in [-1.0, 1.0]:
+				var w: Vector3 = feet + cam.global_transform.basis.x * (half_width * sx) + Vector3(0, sy, 0) + cam.global_transform.basis.z * (half_width * sz)
+				var sp2: Vector2 = cam.unproject_position(w)
+				lo = Vector2(minf(lo.x, sp2.x), minf(lo.y, sp2.y))
+				hi = Vector2(maxf(hi.x, sp2.x), maxf(hi.y, sp2.y))
+	return Rect2(lo, hi - lo)
 
 
 ## The surface a body would stand on at (x, z), or -1000.0 when there is none. The street bows and
@@ -959,6 +978,20 @@ func _shot_mode() -> void:
 			var hero_w: float = absf(hr.x - hl.x)
 			var sep: float = absf(ec.x - hc.x)
 			print("[SHOT] enemy_px=(%.0f,%.0f) hero_px=(%.0f,%.0f) sep=%.1f hero_w=%.1f ok=%s" % [ec.x, ec.y, hc.x, hc.y, sep, hero_w, str(sep >= hero_w * 1.1)])
+		if cam3 != null and front != null and player != null:
+			var eb: Rect2 = _screen_box(cam3, front.global_position, 0.45, 1.9)
+			var hb: Rect2 = _screen_box(cam3, player.global_position, 0.55, 1.85)
+			var tc := get_tree().root.find_child("TouchControls", true, false)
+			var btn_left := -1.0
+			if tc != null:
+				for c in tc.find_children("*", "Control", true, false):
+					var cc := c as Control
+					if cc != null and cc.visible and cc.size.x > 30.0 and cc.size.y > 30.0:
+						btn_left = cc.global_position.x if btn_left < 0.0 else minf(btn_left, cc.global_position.x)
+			var vs2: Vector2 = get_viewport().get_visible_rect().size
+			if btn_left < 0.0:
+				btn_left = vs2.x * 0.79 - 12.0
+			print("[SHOT] enemy_box=(%.0f..%.0f, %.0f..%.0f) hero_box=(%.0f..%.0f, %.0f..%.0f) buttons_left_edge=%.0f clear_x=%s" % [eb.position.x, eb.end.x, eb.position.y, eb.end.y, hb.position.x, hb.end.x, hb.position.y, hb.end.y, btn_left, str(eb.end.x <= btn_left - 18.0)])
 		var pimg := get_viewport().get_texture().get_image()
 		var perr := pimg.save_png(pp)
 		print("[VILLAGE] play shot=%s err=%d size=%dx%d" % [pp, perr, pimg.get_width(), pimg.get_height()])

@@ -32,6 +32,9 @@ var look_target : Node3D
 @export var optional_targeting_system : Node
 
 @export var aim_spring_length :float = .7
+## Portrait-only shoulder offset, in metres at the camera. Calibrated so the front enemy's whole
+## body clears the touch button column.
+@export var portrait_h_offset :float = 0.62
 signal target_cleared
 
 var current_cam_buffer = true
@@ -62,6 +65,10 @@ func _apply_framing() -> void:
 		if camera_3d:
 			## 72 keeps the hero around 40% of the frame without pushing the arm closer.
 			camera_3d.fov = 72.0
+			## The shoulder offset is not a desktop luxury: with the hero dead centre the front
+			## enemy's only clear spot in the world lands behind the touch buttons. Moving the
+			## frame left by the shoulder puts him in open screen instead.
+			camera_3d.h_offset = portrait_h_offset
 	print("[CAM] vp=%s aspect=%.2f spring=%.2f hit=%.2f h_off=%.2f v_off=%.2f fov=%.1f" % [str(vp_size), aspect, spring_length, get_hit_length(), camera_3d.h_offset if camera_3d else -1.0, vertical_offset, camera_3d.fov if camera_3d else -1.0])
 
 func _ready():
@@ -179,7 +186,7 @@ func _follow_target(new_target):
 			_cam_log_frames += 1
 			if _cam_log_frames % 120 == 0:
 				print("[CAM] dist=%.2f spring=%.2f hit=%.2f fov=%.1f" % [camera_3d.global_position.distance_to(new_target.global_position), spring_length, get_hit_length(), camera_3d.fov])
-			camera_3d.h_offset = 0.0 if _portrait else 0.6 * clamp(get_hit_length() / 2.0, 0.0, 1.0) * min(1.0, aspect)
+			camera_3d.h_offset = portrait_h_offset if _portrait else 0.6 * clamp(get_hit_length() / 2.0, 0.0, 1.0) * min(1.0, aspect)
 
 #### STRAFE / TARGET CAM LOGIC ####
 ## this section ties heavily into using an optional targeting system node.
