@@ -58,6 +58,12 @@ jobs:
           set -euo pipefail
           ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --import 2>&1 | tail -5
 
+      - name: Inspect the hero scene
+        # Temporary: prints the imported hero scene tree so the player scene can reference the
+        # right node paths and indices instead of guessing them.
+        run: |
+          ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --script res://tools/inspect_scene.gd 2>&1 | grep -E 'INSPECT' || true
+
       - name: Export WebGL
         run: |
           set -euo pipefail
