@@ -38,11 +38,6 @@ var current_cam_buffer = true
 
 
 func _ready():
-	# Everything solid except the player (layer 2) and targets (layer 3): the arm must
-	# collide with houses, crates and props, but never with the body it is following.
-	collision_mask = 0
-	if follow_target is CollisionObject3D:
-		add_excluded_object(follow_target.get_rid())
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			
 	if follow_target.has_signal("strafe_toggled"): ## to avoid hard coding using a SignalSwitch
@@ -64,33 +59,8 @@ func _input(event):
 func _physics_process(_delta):
 	joystick_control() # run in physics processr ather than event for smoother action
 	_follow_target(follow_target)
-	_avoid_geometry()
 	_lookat_target()
 	_detect_camera_change()
-
-## Pull the spring arm in when something solid sits between the pivot and the camera.
-## Works against any collider on the world/interactable layers, including level
-## geometry that the SpringArm's own shape cast can miss (thin meshes, fast motion).
-func _avoid_geometry():
-	if not is_inside_tree():
-		return
-	var space := get_world_3d().direct_space_state
-	if space == null:
-		return
-	var pivot := global_position
-	var back := global_transform.basis.z
-	var want : float = max(spring_length, default_spring)
-	var params := PhysicsRayQueryParameters3D.create(pivot, pivot + back * (want + 0.35))
-	params.collision_mask = 0xFFFFFFF9   # every solid body except player and targets
-	params.exclude = []
-	if follow_target is CollisionObject3D:
-		params.exclude.append(follow_target.get_rid())
-	var hit := space.intersect_ray(params)
-	var target_len : float = default_spring
-	if hit:
-		var d : float = pivot.distance_to(hit["position"]) - 0.5
-		target_len = clamp(d, 1.2, default_spring)
-	spring_length = lerp(spring_length, target_len, 0.6)
 	
 ## Normal free camera control
 func mouse_control(_event):
@@ -156,9 +126,11 @@ func _lookat_target():
 			var vertical_look_offset = Vector3(0,1,0) ## to not look at the target's feet.
 			look_at(look_target.global_position + vertical_look_offset ,Vector3.UP)
 			
-	## Guard deliberately does NOT move the camera. The old aim-spring zoom pulled the
-	## camera so close that the hero left the frame on phones, which made the parry
-	## impossible to time. Keep the framing constant so the pose stays visible.
+	if "guarding" in follow_target:
+		if follow_target.guarding:
+			spring_length = lerp(spring_length,aim_spring_length,.1)
+		else:
+			spring_length = lerp(spring_length,default_spring,.1)
 
 func _on_target_cleared():
 	look_target = null
