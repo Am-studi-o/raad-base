@@ -436,7 +436,12 @@ func _perf_report() -> void:
 			lights += 1
 		if n is MeshInstance3D or n is MultiMeshInstance3D:
 			meshes += 1
-	var line := "[PERF] draw_calls=%d primitives=%d nodes=%d meshes=%d lights=%d video_mem=%.1fMB" % [
+	## Script and physics time matter as much as the draw calls: a frame this slow on a real GPU is
+	## usually GDScript walking fifteen hundred nodes, not the renderer.
+	var line := "[PERF] fps=%.1f process=%.1fms physics=%.1fms draw_calls=%d primitives=%d nodes=%d meshes=%d lights=%d video_mem=%.1fMB" % [
+		Performance.get_monitor(Performance.TIME_FPS),
+		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+		Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
 		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
 		Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
