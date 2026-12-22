@@ -22,6 +22,7 @@ buses/default_bus_layout="res://audio/default_bus_layout.tres"
 
 [autoload]
 
+HeroLight="*res://ui/hero_light.gd"
 TouchControls="*res://ui/touch_controls.gd"
 
 [input_devices]
