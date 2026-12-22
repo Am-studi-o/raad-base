@@ -43,6 +43,7 @@ func _ready() -> void:
 			heal_reporting_node.connect(heal_signal, _on_health_signal)
 
 	if health_bar_control:
+		_style_bar()
 		health_bar_control.hide()
 		show_timer = Timer.new()
 		show_timer.one_shot = true
@@ -132,7 +133,10 @@ func _place_bar() -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
-	var world := host.global_position + Vector3(0.0, bar_height, 0.0)
+	## The bar is centred on the body's visual centre, not on the node origin: the crow's origin sits
+	## about a third of a metre off the middle of the mesh, which slid the bar 20 px left of the head.
+	var centre := _visual_centre(host)
+	var world := Vector3(centre.x, host.global_position.y + bar_height, centre.z)
 	## A bar belongs over a body the player can see. Behind the lens, or behind a stall, it reads as
 	## a red stripe floating across the touch buttons with nothing under it.
 	if cam.is_position_behind(world):
@@ -163,3 +167,51 @@ func _on_show_timer_timeout() -> void:
 		return
 	if health_bar_control:
 		health_bar_control.hide()
+
+
+## The bar had no frame at all, so at night it read as a loose red line lying on the cobbles. A 20%
+## black backing four pixels wider than the bar on every side, a one-pixel #2a0a08 border and a
+## little more height make it read as a bar over a head.
+func _style_bar() -> void:
+	var bar := health_bar_control.get_node_or_null("HealthBarTexture") as TextureProgressBar
+	if bar == null:
+		return
+	bar.offset_top = 0.0
+	bar.offset_bottom = 10.0
+	if health_bar_control.get_node_or_null("BarBacking") != null:
+		return
+	var backing := Panel.new()
+	backing.name = "BarBacking"
+	backing.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	backing.show_behind_parent = true
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.0, 0.0, 0.0, 0.2)
+	sb.border_color = Color(0.164, 0.039, 0.031, 1.0)
+	sb.set_border_width_all(1)
+	backing.add_theme_stylebox_override("panel", sb)
+	backing.anchor_left = 0.5
+	backing.anchor_right = 0.5
+	backing.anchor_top = 0.0
+	backing.anchor_bottom = 0.0
+	backing.offset_left = -52.0
+	backing.offset_right = 52.0
+	backing.offset_top = -4.0
+	backing.offset_bottom = 14.0
+	health_bar_control.add_child(backing)
+	health_bar_control.move_child(backing, 0)
+
+
+## Where the body actually is on screen: the average of the mesh bounding-box centres. Falls back to
+## the node origin when the model carries no meshes yet.
+func _visual_centre(host: Node3D) -> Vector3:
+	var sum := Vector3.ZERO
+	var n := 0
+	for node in host.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		sum += mi.global_transform * mi.get_aabb().get_center()
+		n += 1
+	if n == 0:
+		return host.global_position
+	return sum / float(n)
