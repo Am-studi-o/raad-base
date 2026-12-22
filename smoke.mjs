@@ -43,6 +43,21 @@ const dark = await page.evaluate(async () => {
   return dark / n;
 });
 
+// Frame time over two seconds. This is headless server Chrome, so it is a regression signal for
+// this build, not a prediction of what a phone GPU does.
+const frameMs = await page.evaluate(async () => {
+  return await new Promise(resolve => {
+    let n = 0;
+    const t0 = performance.now();
+    const tick = () => {
+      n++;
+      const dt = performance.now() - t0;
+      if (dt < 2000) requestAnimationFrame(tick); else resolve(dt / n);
+    };
+    requestAnimationFrame(tick);
+  });
+}).catch(() => -1);
+
 await page.setViewportSize({ width: 390, height: 844 });
 await page.waitForTimeout(1500);
 const b2 = await shot('before-mobile.png');
@@ -60,6 +75,7 @@ const lines = [
   `url: ${URL}`,
   `console/page errors: ${errors.length}`,
   `dark pixels: ${(dark * 100).toFixed(1)}% (limit ${(DARK_LIMIT * 100).toFixed(0)}%, reported)`,
+  `frame ms: ${frameMs > 0 ? frameMs.toFixed(2) : 'n/a'} (headless server Chrome, not a phone)`,
   `stick drag changed the frame: ${moved}`
 ];
 for (const e of errors.slice(0, 40)) lines.push('  ' + e);

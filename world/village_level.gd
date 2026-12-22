@@ -455,7 +455,7 @@ func _arg(flag: String) -> String:
 
 
 func _shot_mode() -> void:
-	if _arg("--hero") == "" and _arg("--street") == "" and _arg("--torch") == "" and _arg("--roof") == "":
+	if _arg("--hero") == "" and _arg("--street") == "" and _arg("--torch") == "" and _arg("--roof") == "" and _arg("--guard") == "":
 		return
 	await get_tree().create_timer(0.6).timeout
 	var base := player.global_position
@@ -464,7 +464,31 @@ func _shot_mode() -> void:
 	cam.fov = 58.0
 	cam.far = 600.0
 	add_child(cam)
-	if _arg("--roof") != "":
+	if _arg("--guard") != "":
+		# the game's own camera, not a shot camera: measure the spring before and while guarding
+		var fc := get_tree().root.find_child("FollowCam", true, false)
+		var before := 0.0
+		var cam3 := get_viewport().get_camera_3d()
+		if fc != null:
+			before = float(fc.get("spring_length"))
+			var c := fc.get_node_or_null("Camera3D") as Camera3D
+			if c != null:
+				cam3 = c
+		if OS.get_environment("RAAD_NOGUARD") == "" and player.has_method("start_guard"):
+			player.call("start_guard")
+		for i in 45:
+			await get_tree().process_frame
+		var after := 0.0
+		if fc != null:
+			after = float(fc.get("spring_length"))
+		var in_frame := false
+		if cam3 != null and cam3.is_current():
+			var sp := cam3.unproject_position(player.global_position + Vector3(0, 1.0, 0))
+			var vs := get_viewport().get_visible_rect().size
+			in_frame = sp.x > 0.0 and sp.x < vs.x and sp.y > 0.0 and sp.y < vs.y
+			print("[GUARD] hero_screen=%s viewport=%s in_frame=%s" % [str(sp), str(vs), str(in_frame)])
+		print("[GUARD] guarding=%s spring_before=%.3f spring_after_45f=%.3f camera=%s" % [str(player.get("guarding")), before, after, cam3.name if cam3 != null else "none"])
+	elif _arg("--roof") != "":
 		# rooftops from above the street: where the silhouettes and the additions show
 		cam.global_position = base + Vector3(-14.0, 9.0, -10.0)
 		cam.look_at(base + Vector3(10.0, 4.0, 6.0), Vector3.UP)
