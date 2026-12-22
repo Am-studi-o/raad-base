@@ -73,6 +73,21 @@ jobs:
           echo "wasm=$(stat -c%s build/web/index.wasm) pck=$(stat -c%s build/web/index.pck)" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Stamp the pack with this commit so a browser cannot serve an old one
+        run: |
+          set -euo pipefail
+          cd build/web
+          SHA="${GITHUB_SHA::7}"
+          # Pages serves index.pck with max-age=600, so a phone can keep an old build for ten
+          # minutes after a deploy. The pack's name now carries the commit, and the page is
+          # marked no-store so index.html itself is always revalidated.
+          mv index.pck "index-${SHA}.pck"
+          sed -i "s/index\.pck/index-${SHA}.pck/g" index.html
+          grep -q "index-${SHA}.pck" index.html
+          sed -i 's|<head>|<head>\n<meta http-equiv="cache-control" content="no-store">\n<meta http-equiv="expires" content="0">|' index.html
+          grep -c 'no-store' index.html
+          ls -la
+
       - uses: actions/configure-pages@v5
         with:
           enablement: true

@@ -11,8 +11,8 @@ const BTN_RADIUS := 36.0
 const LOOK_SENS := 0.0045
 
 ## Dark-fantasy palette: iron, leather, cloth. No neon, no plastic blue.
-const STICK_RING := Color("#D9C9A8")
-const STICK_FILL := Color(0.0, 0.0, 0.0, 0.25)
+const STICK_RING := Color("#E8DCC0")
+const STICK_FILL := Color(0.039, 0.031, 0.024, 0.4)
 const KNOB_TOP := Color("#8A8378")
 const KNOB_BOTTOM := Color("#4A453E")
 const KNOB_EDGE := Color("#C9BFA8")
@@ -105,11 +105,10 @@ func _draw() -> void:
 
 func _draw_stick(s: float) -> void:
 	var r := STICK_RADIUS * s
-	# Soft shadow under the ring so it sits on pale stone instead of floating.
-	for i in 3:
-		draw_circle(stick_center + Vector2(0, (3.0 + float(i)) * s), r + (2.0 - float(i)) * s, Color(0, 0, 0, 0.05))
+	# A dark halo first: the ring alone disappeared against dark grass and read as a hole.
+	draw_circle(stick_center, 65.0 * s, Color(0, 0, 0, 0.3))
 	draw_circle(stick_center, r, STICK_FILL)
-	draw_arc(stick_center, r, 0.0, TAU, 64, Color(STICK_RING, 0.35), 2.0)
+	draw_arc(stick_center, r, 0.0, TAU, 64, Color(STICK_RING, 0.7), 2.5)
 	var knob := stick_center + stick_vec * r
 	_circle_gradient(knob, KNOB_RADIUS * s, KNOB_TOP, KNOB_BOTTOM)
 	draw_arc(knob, KNOB_RADIUS * s, 0.0, TAU, 48, KNOB_EDGE, 2.0)
@@ -142,10 +141,10 @@ func _icon(kind: String, c: Vector2, h: float, col: Color) -> void:
 	var u := h / 28.0
 	var w := 2.0 * maxf(u, 0.8)
 	match kind:
-		"attack": # sword
-			draw_line(c + Vector2(0, -12) * u, c + Vector2(0, 6) * u, col, w)
-			draw_line(c + Vector2(-6, 6) * u, c + Vector2(6, 6) * u, col, w)
-			draw_line(c + Vector2(0, 6) * u, c + Vector2(0, 12) * u, col, w)
+		"attack": # sword at 45 degrees: blade, crossguard, grip
+			draw_line(c + Vector2(-9, 9) * u, c + Vector2(8, -8) * u, col, w)
+			draw_line(c + Vector2(3, -13) * u, c + Vector2(13, -3) * u, col, w)
+			draw_line(c + Vector2(-13, 3) * u, c + Vector2(-3, 13) * u, col, w)
 		"guard": # kite shield
 			var pts := PackedVector2Array([
 				c + Vector2(0, -12) * u, c + Vector2(9, -6) * u, c + Vector2(7, 6) * u,
@@ -166,9 +165,12 @@ func _icon(kind: String, c: Vector2, h: float, col: Color) -> void:
 			draw_line(c + Vector2(0, 3) * u, c + Vector2(0, -10) * u, col, w)
 			draw_line(c + Vector2(5, 4) * u, c + Vector2(5, -8) * u, col, w)
 			draw_line(c + Vector2(-5, 5) * u, c + Vector2(-9, 1) * u, col, w)
-		"lockon": # padlock
-			draw_rect(Rect2(c + Vector2(-8, -1) * u, Vector2(16, 12) * u), col, false, w)
-			draw_arc(c + Vector2(0, -1) * u, 6.0 * u, PI, TAU, 20, col, w)
+		"lockon": # crosshair
+			draw_arc(c, 8.0 * u, 0.0, TAU, 28, col, w)
+			draw_line(c + Vector2(-11, 0) * u, c + Vector2(-3, 0) * u, col, w)
+			draw_line(c + Vector2(3, 0) * u, c + Vector2(11, 0) * u, col, w)
+			draw_line(c + Vector2(0, -11) * u, c + Vector2(0, -3) * u, col, w)
+			draw_line(c + Vector2(0, 3) * u, c + Vector2(0, 11) * u, col, w)
 		"item": # satchel
 			draw_rect(Rect2(c + Vector2(-9, 1) * u, Vector2(18, 10) * u), col, false, w)
 			draw_arc(c + Vector2(0, 1) * u, 6.0 * u, PI, TAU, 20, col, w)
