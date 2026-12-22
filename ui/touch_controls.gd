@@ -22,7 +22,7 @@ const ICON := Color("#D9C9A8")
 const PRESSED_FILL := Color("#3A2E22")
 const PRESSED_EDGE := Color("#E8C87A")
 const PRESSED_ICON := Color("#FFF3D6")
-const LABEL := Color("#8A7A5E")
+const LABEL := Color("#A89678")
 
 var move_touch := -1
 var look_touch := -1
@@ -134,17 +134,19 @@ func _draw_button(bname: String, at: Vector2, radius: float, s: float, font: Fon
 	_icon(bname, center + Vector2(0, -3.0 * s), 28.0 * s, ink)
 	if font:
 		var w := radius * 2.6
-		draw_string(font, center + Vector2(-w * 0.5, radius * 0.62), label, HORIZONTAL_ALIGNMENT_CENTER, w, int(maxf(9.0 * s, 8.0)), LABEL)
+		draw_string(font, center + Vector2(-w * 0.5, radius * 0.64), label, HORIZONTAL_ALIGNMENT_CENTER, w, int(maxf(12.0 * s, 10.0)), LABEL)
 
 func _icon(kind: String, c: Vector2, h: float, col: Color) -> void:
 	## Simple line icons, drawn in a 28-unit box scaled by h/28.
 	var u := h / 28.0
 	var w := 2.0 * maxf(u, 0.8)
 	match kind:
-		"attack": # sword at 45 degrees: blade, crossguard, grip
-			draw_line(c + Vector2(-9, 9) * u, c + Vector2(8, -8) * u, col, w)
-			draw_line(c + Vector2(3, -13) * u, c + Vector2(13, -3) * u, col, w)
-			draw_line(c + Vector2(-13, 3) * u, c + Vector2(-3, 13) * u, col, w)
+		"attack": # upright sword: tapered blade, crossguard, short grip
+			draw_line(c + Vector2(0, -9) * u, c + Vector2(0, 6) * u, col, w)
+			draw_line(c + Vector2(-2.5, -9) * u, c + Vector2(0, -14) * u, col, w)
+			draw_line(c + Vector2(2.5, -9) * u, c + Vector2(0, -14) * u, col, w)
+			draw_line(c + Vector2(-8, 6) * u, c + Vector2(8, 6) * u, col, w)
+			draw_line(c + Vector2(0, 6) * u, c + Vector2(0, 12) * u, col, w)
 		"guard": # kite shield
 			var pts := PackedVector2Array([
 				c + Vector2(0, -12) * u, c + Vector2(9, -6) * u, c + Vector2(7, 6) * u,

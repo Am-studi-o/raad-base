@@ -2066,11 +2066,16 @@ signaling_node = NodePath("../../../../../../InventorySystem")
 
 [node name="ItemTexture" type="TextureRect" parent="GUI/CurrentItem/MarginContainer/Background/MarginContainer/ItemSlot"]
 texture_filter = 1
-layout_mode = 2
-offset_right = 64.0
-offset_bottom = 64.0
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_bottom = -12.0
+grow_horizontal = 2
+grow_vertical = 2
 texture = SubResource("GradientTexture2D_0vrjh")
-expand_mode = 2
+expand_mode = 1
+stretch_mode = 5
 
 [node name="ItemCount" type="Label" parent="GUI/CurrentItem/MarginContainer/Background/MarginContainer/ItemSlot"]
 layout_mode = 2

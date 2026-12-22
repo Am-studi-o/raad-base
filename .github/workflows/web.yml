@@ -79,11 +79,14 @@ jobs:
           cd build/web
           SHA="${GITHUB_SHA::7}"
           # Pages serves index.pck with max-age=600, so a phone can keep an old build for ten
-          # minutes after a deploy. The engine names the pack, the wasm and the audio worklet after
-          # "executable" in its config, so every sidecar moves with it. index.js stays put: it is
-          # the entry point the page loads directly.
-          for f in index.pck index.wasm index.audio.worklet.js index.worker.js; do
-            [ -f "$f" ] || continue
+          # minutes after a deploy. Every sidecar the export produced moves with the commit: the
+          # engine derives their names from "executable" in its config, and guessing which files
+          # exist is how the audio worklet ended up 404ing. index.html is the page and index.js is
+          # the entry point the page loads by name, so those two stay.
+          for f in index.*; do
+            case "$f" in
+              index.html|index.js) continue ;;
+            esac
             suffix="${f#index.}"
             mv "$f" "index-${SHA}.${suffix}"
             sed -i "s|${f}|index-${SHA}.${suffix}|g" index.html
