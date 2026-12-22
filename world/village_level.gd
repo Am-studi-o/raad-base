@@ -12,6 +12,9 @@ const ENEMY_SCENE := preload("res://enemy/enemy_base_root_motion.tscn")
 ## CombatConfig.DETECT_RANGE (twelve metres): at eight metres that range made it charge on spawn
 ## and stand on top of the hero before the page had settled. One named value, in one place.
 const FRONT_ENEMY_DETECT_RANGE : float = 3.5
+## The front enemy is scenery, not an ambush: it never starts closer than this to the hero, so a
+## player who opens the page and does nothing is not killed while reading the screen.
+const FRONT_ENEMY_MIN_DISTANCE : float = 5.0
 const ENEMY_LIGHT := preload("res://enemy/enemy_light.gd")
 
 var player: Node3D
@@ -373,7 +376,7 @@ func _spawn_player() -> void:
 	## inside Collider_MarketStand_1_52 and the physics pushed him out by a different amount every
 	## restart, so "the same spawn" was three different points. Free band measured: z 3.80-4.30,
 	## blocked 4.80-8.30, free again from 8.80.
-	player.global_position = Vector3(start.x, start.y + 0.3, start.z + RaadSpec.street_bow(start.x) + 0.5)
+	player.global_position = Vector3(start.x, start.y + 0.3, start.z + RaadSpec.street_bow(start.x) - 2.8)
 	player.rotation.y = -PI * 0.5
 	## The camera opens looking down the street, the way the hero faces. Left at its scene rotation
 	## the arm looked across the street at a house five metres away, so the first thing a player did
@@ -824,6 +827,9 @@ func _refine_front_enemy(e: Node3D) -> void:
 					rejected += 1
 					continue
 				var p := Vector3(probe.x, ground + 0.05, probe.z)
+				if player.global_position.distance_to(p) < FRONT_ENEMY_MIN_DISTANCE:
+					rejected += 1
+					continue
 				if not _spot_clear(space, origin, p, exclude):
 					rejected += 1
 					continue
@@ -1052,6 +1058,18 @@ func _shot_mode() -> void:
 			var parts: PackedStringArray = _arg("--at").split(",")
 			if parts.size() == 2:
 				player.global_position = Vector3(float(parts[0]), player.global_position.y, float(parts[1]))
+		if _arg("--watch") != "":
+			var secs: float = float(_arg("--watch"))
+			var t0: int = Time.get_ticks_msec()
+			var next_log: int = 0
+			while Time.get_ticks_msec() - t0 < int(secs * 1000.0):
+				await get_tree().process_frame
+				var el: float = float(Time.get_ticks_msec() - t0) / 1000.0
+				if el >= float(next_log):
+					next_log += 5
+					var hs = player.get("health_system")
+					var hp_now: int = int(hs.get("current_health")) if hs != null else -1
+					print("[WATCH] t=%.0f hp=%d" % [el, hp_now])
 		for i in 40:
 			await get_tree().process_frame
 		var pp := _arg("--shot")
