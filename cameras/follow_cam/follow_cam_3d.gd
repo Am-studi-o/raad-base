@@ -126,7 +126,7 @@ func exclude_body(rid: RID) -> void:
 
 ## The floor the arm may not go under. A corner can still pull the ray in to nothing, and a camera
 ## sitting inside masonry is worse than one clipping a little: keep a body's length of arm.
-@export var min_arm_length : float = 1.5
+@export var min_arm_length : float = 2.5
 
 
 ## The arm places its own child inside its internal process. Anything written afterwards in the same
