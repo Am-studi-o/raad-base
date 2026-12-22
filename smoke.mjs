@@ -22,6 +22,16 @@ const shot = async (path) => {
   }
 };
 
+// Console and pageerror miss a rejected promise, which is how the browser reports a refused
+// pointer lock ("NotAllowedError: A user gesture is required..."). Collect those too.
+await page.addInitScript(() => {
+  window.__raadRejections = [];
+  window.addEventListener('unhandledrejection', e => {
+    const r = e && e.reason;
+    window.__raadRejections.push(r && r.message ? r.message : String(r));
+  });
+});
+
 await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
 await page.waitForFunction(() => {
   const s = document.querySelector('#status');
@@ -91,16 +101,20 @@ const a2 = await shot('after-mobile.png');
 await page.mouse.up();
 const moved = !!(b2 && a2) && Buffer.compare(b2, a2) !== 0;
 
+const rejections = await page.evaluate(() => window.__raadRejections || []).catch(() => []);
+
 const lines = [
   `sha: ${(process.env.GITHUB_SHA || '').slice(0, 7)}`,
   `url: ${URL}`,
   `console/page errors: ${errors.length}`,
+  `browser rejections: ${rejections.length} (reported, not enforced)`,
   `dark pixels: ${(dark * 100).toFixed(1)}% (limit ${(DARK_LIMIT * 100).toFixed(0)}%, reported)`,
   `frame ms: ${frameMs > 0 ? frameMs.toFixed(2) : 'n/a'} (headless server Chrome, not a phone)`,
   `stick drag changed the frame: ${moved}`,
   ...camLines.slice(-4)
 ];
 for (const e of errors.slice(0, 40)) lines.push('  ' + e);
+for (const e of rejections.slice(0, 10)) lines.push('  rejection: ' + e);
 const summary = lines.join('\n');
 console.log(summary);
 try {

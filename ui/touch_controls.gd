@@ -78,8 +78,8 @@ func _buttons() -> Dictionary:
 
 func _draw() -> void:
 	var s := _btn_scale()
-	draw_circle(stick_center, STICK_RADIUS, Color(0, 0, 0, 0.28))
-	draw_arc(stick_center, STICK_RADIUS, 0.0, TAU, 48, Color(1, 1, 1, 0.35), 2.0)
+	draw_circle(stick_center, STICK_RADIUS, Color(0, 0, 0, 0.35))
+	draw_arc(stick_center, STICK_RADIUS, 0.0, TAU, 48, Color(1, 1, 1, 0.45), 3.0)
 	draw_circle(stick_center + stick_vec * STICK_RADIUS, KNOB_RADIUS, Color(1, 1, 1, 0.45))
 	var font := get_theme_default_font()
 	var labels := {"attack": "ATK", "guard": "GRD", "dodge": "DGE", "jump": "JMP", "interact": "USE", "lockon": "LCK", "item": "ITM"}

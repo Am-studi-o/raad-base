@@ -37,6 +37,11 @@ signal target_cleared
 var current_cam_buffer = true
 var _portrait := false
 var _cam_log_frames := 0
+## Pointer lock is a native-desktop convenience only. In a browser it is refused unless it is
+## asked for from a real user gesture, and phones cannot do it at all: requesting it in _ready()
+## is what produced "NotAllowedError: A user gesture is required to request Pointer Lock".
+## The web build looks with the touch overlay / mouse motion and never asks for it.
+var _capture_on_click := false
 
 
 ## PORTRAIT: on a phone-shaped viewport the arm is shorter than the hero is tall and the frame
@@ -61,7 +66,9 @@ func _ready():
 	## A fixed arm length is worth more than collision handling in a demo: keep the frame.
 	collision_mask = 0
 	shape = null
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	## Never request pointer lock here: this runs before any user gesture, which the browser
+	## refuses with NotAllowedError. A mouse-only device gets it on its first click instead.
+	_capture_on_click = not OS.has_feature("web") and not DisplayServer.is_touchscreen_available()
 			
 	if follow_target.has_signal("strafe_toggled"): ## to avoid hard coding using a SignalSwitch
 		follow_target.strafe_toggled.connect(_on_strafe_toggled)
@@ -83,6 +90,8 @@ func _ready():
 	target_cleared.connect(_on_target_cleared)
 	
 func _input(event):
+	if _capture_on_click and event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	mouse_control(event)
 	
 func _physics_process(_delta):
