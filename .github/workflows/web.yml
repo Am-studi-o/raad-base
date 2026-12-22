@@ -88,6 +88,15 @@ jobs:
           sed -i "s|<head>|<head>\n<meta name=\"commit\" content=\"${GITHUB_SHA}\">\n<script>window.__COMMIT=\"${GITHUB_SHA}\";</script>|" index.html
           grep -o 'window.__COMMIT="[0-9a-f]*"' index.html
           ls -la
+          # A page open for a while can be older than the deployed build (Pages serves index.html with
+          # max-age=600). version.json says which commit is live; update_check.js offers a reload when it
+          # differs from the commit this page was built from.
+          cp ../web/update_check.js update_check.js
+          printf '{"commit":"%s"}' "$GITHUB_SHA" > version.json
+          cat version.json
+          sed -i 's|</body>|<script src="update_check.js"></script></body>|' index.html
+          grep -c 'update_check.js' index.html
+          ls -la
           # A build stamp a running page can check without trusting its own cache: version.json is fetched
           # with cache:'no-store', and a page whose __COMMIT differs offers a reload. Pages serves
           # index.html with max-age=600, so a user can otherwise sit on a ten-minute-old build and
