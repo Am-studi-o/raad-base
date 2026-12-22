@@ -27,7 +27,27 @@ await page.waitForFunction(() => {
   return !s || getComputedStyle(s).display === 'none' || s.innerText.trim() === '';
 }, null, { timeout: 180000 }).catch(() => errors.push('load: the splash never cleared within 180s'));
 
-await page.waitForTimeout(4000);
+// The splash can clear before the first real frame is drawn, and this build is heavy enough that
+// the gap is seconds. Poll until the frame is not black rather than trusting a fixed wait.
+const darkRatio = async () => page.evaluate(async () => {
+  const c = document.querySelector('canvas');
+  if (!c) return 1;
+  const g = document.createElement('canvas');
+  g.width = 320; g.height = 180;
+  const ctx = g.getContext('2d');
+  ctx.drawImage(c, 0, 0, g.width, g.height);
+  const d = ctx.getImageData(0, 0, g.width, g.height).data;
+  let n = 0, dark = 0;
+  for (let i = 0; i < d.length; i += 4) { n++; if (d[i] < 20 && d[i+1] < 20 && d[i+2] < 20) dark++; }
+  return dark / n;
+});
+let waited = 0;
+while (waited < 40000) {
+  const r = await darkRatio().catch(() => 1);
+  if (r < DARK_LIMIT) break;
+  await page.waitForTimeout(2000);
+  waited += 2000;
+}
 await shot('smoke.png');
 
 const dark = await page.evaluate(async () => {
