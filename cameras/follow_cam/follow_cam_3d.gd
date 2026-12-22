@@ -142,6 +142,9 @@ func _follow_target(new_target):
 			var vp_size = get_viewport().get_visible_rect().size
 			var aspect = vp_size.x / max(vp_size.y, 1.0)
 			## Portrait: centre the hero instead of shifting him to the left third.
+			_cam_log_frames += 1
+			if _cam_log_frames % 120 == 0:
+				print("[CAM] dist=%.2f spring=%.2f hit=%.2f fov=%.1f" % [camera_3d.global_position.distance_to(new_target.global_position), spring_length, get_hit_length(), camera_3d.fov])
 			camera_3d.h_offset = 0.0 if _portrait else 0.6 * clamp(get_hit_length() / 2.0, 0.0, 1.0) * min(1.0, aspect)
 
 #### STRAFE / TARGET CAM LOGIC ####
