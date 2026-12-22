@@ -8,6 +8,7 @@ extends Node3D
 
 const PLAYER_SCENE := preload("res://player/player_charbody3d.tscn")
 const ENEMY_SCENE := preload("res://enemy/enemy_base_root_motion.tscn")
+const ENEMY_LIGHT := preload("res://enemy/enemy_light.gd")
 
 var player: Node3D
 var village: Node3D
@@ -400,6 +401,15 @@ func _perf_report() -> void:
 		JavaScriptBridge.eval("window.__perf=%s" % JSON.stringify(line), true)
 
 
+## Every enemy gets one camera-side key light: a body that stands in the dark has to read as a
+## body, and the level's own lighting leaves them at silhouette brightness.
+func _add_enemy_light(e: Node3D) -> void:
+	var rig := Node.new()
+	rig.name = "EnemyLight"
+	rig.set_script(ENEMY_LIGHT)
+	e.add_child(rig)
+
+
 func _spawn_enemies() -> void:
 	var group := Node3D.new()
 	group.name = "Enemies"
@@ -413,6 +423,7 @@ func _spawn_enemies() -> void:
 		e.global_position = Vector3(base.x + cos(a) * 4.0, 0.2, base.z + RaadSpec.street_bow(base.x) + sin(a) * 4.0)
 		if "default_target" in e:
 			e.default_target = player
+		_add_enemy_light(e)
 	## One enemy in front of the hero, close enough that a portrait frame cannot miss it: at
 	## 390x844 the horizontal field is about 39 degrees, so anything past +-1.4 m of the axis at
 	## 4 m falls outside the picture. The default spot needs no physics query at all, because the
@@ -429,6 +440,7 @@ func _spawn_enemies() -> void:
 	front.rotation.y = player.rotation.y + PI
 	if "default_target" in front:
 		front.default_target = player
+	_add_enemy_light(front)
 	_refine_front_enemy(front)
 	get_tree().create_timer(1.0).timeout.connect(func(): _diag_enemy(front))
 

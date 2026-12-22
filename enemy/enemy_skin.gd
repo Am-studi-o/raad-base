@@ -18,6 +18,16 @@ func _ready() -> void:
 	if _material == null:
 		return
 	_material.emission_enabled = false
+	## Night readability, in the same terms as the hero's sword and shield: a near-metal surface with
+	## only a dark sky to reflect renders black, so cap the metal, keep the roughness in a range that
+	## catches a torch, lift the diffuse a little and give the edge a rim. Emission stays off: the red
+	## hit flash is the only thing that is allowed to glow.
+	_material.metallic = minf(_material.metallic, 0.3)
+	_material.roughness = clampf(_material.roughness, 0.5, 0.8)
+	_material.rim_enabled = true
+	_material.rim = 0.5
+	_material.rim_tint = 0.4
+	_material.albedo_color = Color(1.35, 1.32, 1.28)
 	for node in find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi == null or mi.mesh == null:
