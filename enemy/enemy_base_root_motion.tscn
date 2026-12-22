@@ -3,6 +3,8 @@
 [ext_resource type="Script" path="res://enemy/enemy_base_root_motion.gd" id="1_uvjjl"]
 [ext_resource type="PackedScene" uid="uid://60xa57sybnu3" path="res://assets/characters/mannyquin.glb" id="2_vmlme"]
 [ext_resource type="Script" path="res://enemy/enemy_root_anim_tree.gd" id="3_oe2tw"]
+[ext_resource type="Script" path="res://enemy/enemy_skin.gd" id="21_skin"]
+[ext_resource type="Material" path="res://assets/enemies/knight.tres" id="22_skinmat"]
 [ext_resource type="PackedScene" uid="uid://bhrc0nilld2h3" path="res://enemy/enemy_area_target_sensor.tscn" id="4_47a80"]
 [ext_resource type="PackedScene" uid="uid://djx3nkpgstgea" path="res://player/equipment_system/equipment_system.tscn" id="5_5nxkf"]
 [ext_resource type="AudioStream" uid="uid://b0mypivr0hvm0" path="res://audio/SoundFX/hit/hit_blunt_01.wav" id="6_uu8mm"]
@@ -224,6 +226,8 @@ target_sensor = NodePath("AreaEnemyTargetSensor")
 health_system = NodePath("HealthSystem")
 
 [node name="mannyquin" parent="." instance=ExtResource("2_vmlme")]
+script = ExtResource("21_skin")
+skin = ExtResource("22_skinmat")
 
 [node name="GeneralSkeleton" parent="mannyquin/godot_rig" index="0"]
 bones/1/position = Vector3(2.8604e-10, 0.817197, -0.0708008)
