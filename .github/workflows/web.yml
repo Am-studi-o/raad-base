@@ -91,7 +91,7 @@ jobs:
           # A page open for a while can be older than the deployed build (Pages serves index.html with
           # max-age=600). version.json says which commit is live; update_check.js offers a reload when it
           # differs from the commit this page was built from.
-          cp ../web/update_check.js update_check.js
+          cp ../../web/update_check.js update_check.js
           printf '{"commit":"%s"}' "$GITHUB_SHA" > version.json
           cat version.json
           sed -i 's|</body>|<script src="update_check.js"></script></body>|' index.html
