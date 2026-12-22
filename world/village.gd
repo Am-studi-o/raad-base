@@ -28,6 +28,7 @@ func build() -> Dictionary:
 	_build_square()
 	_build_rampart()
 	_build_landmarks()
+	_build_ruins()
 	_build_houses()
 	_build_props()
 	_build_torches()
@@ -875,6 +876,31 @@ func _build_landmarks() -> void:
 		var n := _place(str(spot["piece"]), spot["pos"], 0.0, spot["fit"].x, spot["fit"].y, true)
 		if n != null:
 			landmarks += 1
+
+
+# ---------------------------------------------------------------- ruins
+
+## The street used to end at a gate, and the gate is still standing. A gate arch in the rampart
+## opening, an arcade whose roof is gone, wall stumps along the edges and two snapped columns: this
+## is what turns a lit village into a town something happened in. Everything is stone, so it reads
+## at night the same way the houses do.
+func _build_ruins() -> void:
+	var boxes: Array = []
+	# the west rampart already leaves a gap for the main street at z -3..3; the gate closes it
+	boxes += RaadArchitecture.gate_arch(self, Vector3(-29.5, 0, 0), PI * 0.5, 7.4, 5.2, 2.4, 12.6)
+	boxes += RaadArchitecture.arcade(self, Vector3(16, 0, -12.4), 0.0, 4, 3.6, 3.4, 1.3, 7.6, 1)
+	boxes += RaadArchitecture.broken_wall(self, Vector3(-14, 0, 45.6), 0.0, 15.0, 5.4, 1.1, 7)
+	boxes += RaadArchitecture.broken_wall(self, Vector3(54, 0, 46.2), 0.0, 16.0, 4.6, 1.0, 11)
+	boxes += RaadArchitecture.broken_wall(self, Vector3(86, 0, -13.6), 0.0, 11.0, 6.0, 1.2, 13)
+	boxes += RaadArchitecture.column(self, Vector3(22.0, 0, 18.6), 0.0, 4.6, 0.42, 5)
+	boxes += RaadArchitecture.column(self, Vector3(41.5, 0, 18.9), 0.0, 3.1, 0.40, 9)
+	# a fire on each side of the gate: the arch is the way into the town, and the player has to see
+	# it before walking through it
+	_torch(Vector3(-27.4, 0, 4.9))
+	_torch(Vector3(-27.4, 0, -4.9))
+	for b in boxes:
+		_add_box_collider(self, b, "Collider_Ruin")
+	props += boxes.size()
 
 
 func _build_torches() -> void:
