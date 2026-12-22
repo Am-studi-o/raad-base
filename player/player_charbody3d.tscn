@@ -43,6 +43,7 @@
 [ext_resource type="Script" path="res://ui/item_slot.gd" id="36_vymyb"]
 [ext_resource type="Script" path="res://ui/health_bar.gd" id="38_auti3"]
 [ext_resource type="Script" path="res://ui/hud_health.gd" id="39_hudhealth"]
+[ext_resource type="Script" path="res://ui/fit_label.gd" id="40_fitlabel"]
 [ext_resource type="Script" path="res://enemy/health_system.gd" id="41_x7csm"]
 [ext_resource type="PackedScene" path="res://player/player_interact_sensors/sensor_cast.tscn" id="44_gyr7x"]
 
@@ -2266,19 +2267,18 @@ texture = SubResource("GradientTexture1D_1d04r")
 
 [node name="Label" type="Label" parent="TriggeredSounds/LifeCardAnimations/DeadBackground"]
 layout_mode = 1
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -286.0
-offset_top = -50.5
-offset_right = 286.0
-offset_bottom = 50.5
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_right = -24.0
 grow_horizontal = 2
 grow_vertical = 2
 text = "GAME OVER"
 label_settings = SubResource("LabelSettings_84r12")
+horizontal_alignment = 1
+vertical_alignment = 1
+script = ExtResource("40_fitlabel")
 
 [node name="AmbientParticles" type="GPUParticles3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
