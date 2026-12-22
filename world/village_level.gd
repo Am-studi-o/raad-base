@@ -630,12 +630,17 @@ func _spawn_enemies() -> void:
 	group.name = "Enemies"
 	add_child(group)
 	var base := RaadSpec.PLAYER_START
+	## Far enough that the hero is outside their twelve-metre notice range: the street is alive, but
+	## a player who has just opened the page is not standing in the middle of four of them. The hero
+	## walks to them; they do not start on top of him.
+	var ring := [26.0, 28.0, 30.0]
 	for i in 3:
 		var e := ENEMY_SCENE.instantiate()
 		e.name = "Enemy%d" % (i + 1)
 		group.add_child(e)
-		var a := deg_to_rad(-15.0 + 15.0 * i)
-		e.global_position = Vector3(base.x + cos(a) * 4.0, 0.2, base.z + RaadSpec.street_bow(base.x) + sin(a) * 4.0)
+		var a := deg_to_rad(-40.0 + 40.0 * i)
+		var r: float = ring[i]
+		e.global_position = Vector3(base.x + cos(a) * r, 0.2, base.z + RaadSpec.street_bow(base.x) + sin(a) * r)
 		if "default_target" in e:
 			e.default_target = player
 		_add_enemy_light(e)
