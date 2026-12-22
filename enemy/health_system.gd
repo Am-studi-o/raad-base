@@ -27,6 +27,8 @@ var show_timer : Timer
 ## drives this every frame from its distance to the hero, and a forced off must beat the post-hit
 ## timer, otherwise the bar keeps reappearing over a body that is out of range.
 var _bar_mode := 0
+## Offset from the node origin to the middle of the meshes, measured once and kept.
+var _centre_offset := Vector3.INF
 var _dead := false
 
 signal health_updated(new_health)
@@ -135,8 +137,11 @@ func _place_bar() -> void:
 		return
 	## The bar is centred on the body's visual centre, not on the node origin: the crow's origin sits
 	## about a third of a metre off the middle of the mesh, which slid the bar 20 px left of the head.
-	var centre := _visual_centre(host)
-	var world := Vector3(centre.x, host.global_position.y + bar_height, centre.z)
+	## Measured once: walking the mesh tree and its bounding boxes every frame for every enemy is a
+	## cost the frame cannot pay, and the offset never changes.
+	if _centre_offset == Vector3.INF:
+		_centre_offset = _visual_centre(host) - host.global_position
+	var world := host.global_position + Vector3(_centre_offset.x, bar_height, _centre_offset.z)
 	## A bar belongs over a body the player can see. Behind the lens, or behind a stall, it reads as
 	## a red stripe floating across the touch buttons with nothing under it.
 	if cam.is_position_behind(world):

@@ -61,6 +61,10 @@ func _ready() -> void:
 			if cam:
 				cam.rotation.y += PI
 				print("[VILLAGE] cam=front: turned the follow camera around the hero")
+	## Diagnosis only: ?nolights=1 turns every point and spot light off, leaving the sun, so a frame
+	## rate can be attributed to the lights instead of guessed at.
+	if _query().contains("nolights=1"):
+		_kill_local_lights()
 	_shot_mode()
 	if OS.get_environment("RAAD_PERF") != "":
 		_perf_probe()
@@ -98,6 +102,22 @@ func _empty_scene() -> void:
 	sun.rotation_degrees = Vector3(-50.0, -30.0, 0.0)
 	add_child(sun)
 	print("[VILLAGE] empty=1: camera, plane and one light only")
+
+
+## Turns off every OmniLight3D and SpotLight3D in the level. The sun stays: a scene with no light at
+## all measures the shadow pass instead of the light count.
+func _kill_local_lights() -> void:
+	var off := 0
+	var stack: Array = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is OmniLight3D or n is SpotLight3D:
+			var l := n as Light3D
+			l.visible = false
+			off += 1
+	print("[VILLAGE] nolights=1: %d local lights off" % off)
 
 
 # ------------------------------------------------------------------ world
