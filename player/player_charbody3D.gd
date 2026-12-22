@@ -142,6 +142,13 @@ enum state {FREE,STATIC,CLIMB}
 signal changed_state(new_state: state)
 
 func _ready():
+	## Corners: the movement here is root motion, so a body pressed into an inner corner has its
+	## slide cancelled by the second wall and stands still while the player pushes. Sliding starts
+	## at almost any contact angle, more slides are allowed per move, and a slightly larger safe
+	## margin stops the capsule catching on the seam between two wall colliders.
+	wall_min_slide_angle = deg_to_rad(1.0)
+	max_slides = 8
+	safe_margin = 0.01
 	if animation_tree:
 		animation_tree.animation_measured.connect(_on_animation_measured)
 		
