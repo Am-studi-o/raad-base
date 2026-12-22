@@ -1884,6 +1884,7 @@ external_skeleton = NodePath("../../knight_manny/GeneralSkeleton")
 transform = Transform3D(-0.970843, 0.139733, 0.194774, -0.156285, -0.985062, -0.072306, 0.181762, -0.100638, 0.97818, 0.0880577, -0.128088, -0.213723)
 
 [node name="Torch_Gadget" parent="GadgetSystem/HipBone/HipPivot" instance=ExtResource("19_jgf1j")]
+visible = false
 
 [node name="GadgetHitTarget" type="AudioStreamPlayer3D" parent="GadgetSystem" node_paths=PackedStringArray("triggering_node")]
 stream = ExtResource("6_poyxp")
