@@ -50,8 +50,22 @@ placeholders. Godot **4.8-stable**. Open `project.godot`; main scene is
 - has seven buttons that fire `InputEventAction` on the template's own actions:
   ATK `use_weapon_light`, GRD `use_gadget_light` (hold), DGE `dodge_dash`, JMP `jump`,
   USE `interact`, LCK `strafe_target`, ITM `use_item`;
-- sets portrait framing (FOV 88, spring 4.6) and landscape framing (FOV 75, spring 3.5);
+- sets portrait framing (FOV 80, spring 3.2, shoulder offset 0.15) and landscape framing
+  (FOV 75, spring 2.6, offset 0.6);
+- lays the buttons out in two columns of four on the right, radius 34, hit-tested by **nearest**
+  centre within 1.15x the radius. Never hit-test by "last match" again: with the old spacing the
+  JMP and GRD circles overlapped by 10 px and every tap between them fired the wrong action,
+  which is what made guard look dead in playtest;
+- exposes `button_positions()` so test harnesses and automation press the real centres instead of
+  re-deriving the layout formula (that drift is what caused the false "guard is broken" report);
 - publishes player state to `window.__raad` on web builds (test hook; delete for production).
+
+Guard/parry diagnostic: run any scene with `--guard-log` to trace every guard event, the state it
+arrived in, and the frame the parry window closes:
+
+```
+godot --path . --guard-log --resolution 390x844 res://touch_test.tscn
+```
 
 `project.godot` sets `input_devices/pointing/emulate_mouse_from_touch=false` — without it a
 look-drag also fires a sword swing. The primary attack action was rebound from a mouse
@@ -60,9 +74,11 @@ double-click to a single press.
 ## Test scaffolding (keep it, it is how touch is verified)
 
 - `touch_test.tscn` + `touch_driver.gd` — runs the castle level, injects real
-  `InputEventScreenTouch`/`Drag` at a given resolution, prints player state and saves screenshots
-  to `/tmp/tt_*.png`. Run it as:
-  `godot --path . --resolution 390x844 res://touch_test.tscn` (needs a display; use xvfb-run on a server).
+  `InputEventScreenTouch`/`Drag` at a given resolution, and reproduces the guard playtest
+  (idle press, 2.5 s hold, 5 s hold) plus a walk for camera framing. Prints state and saves
+  screenshots to `/tmp/tt_*.png`. Run it as:
+  `godot --path . --guard-log --resolution 390x844 res://touch_test.tscn`
+  (needs a display; use xvfb-run on a server).
 - `probe.gd` + `probe.tscn` — loads the castle and teleports the player to fixed spots, for
   checking camera framing and enemy placement.
 
@@ -104,5 +120,9 @@ Sizes measured from a fresh clone of this repo:
 
 - The upstream README says v3.0 will be "a totally different codebase", so this branch is frozen
   at v2.0 and will not receive fixes.
-- Portrait framing is tuned but the hero can still clip the bottom HUD on very tall phones.
+- Portrait framing is tuned (hero sits at ~44% of frame width while walking) but on very tall
+  phones the action buttons still overlap the hero's legs; they are drawn at 18% opacity for that
+  reason.
+- The item slot lives at the top-left under the health bar (moved off the stick's lower-left
+  corner). If you restyle the HUD, keep it out of the stick circle (centre 110, height-130, r 74).
 - Lock-on requires a target in the `targets` group; the demo level has nine enemy instances.
