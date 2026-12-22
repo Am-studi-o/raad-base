@@ -35,6 +35,7 @@ func _ready() -> void:
 		_build_world()
 		_fix_materials()
 		_shadow_budget()
+		_merge_static_village()
 		_visibility_budget()
 	_spawn_player()
 	# only the nearest handful of torches burn: a street has a dozen, the GPU pays for four
@@ -133,6 +134,106 @@ func _kill_local_lights() -> void:
 			l.visible = false
 			off += 1
 	print("[VILLAGE] nolights=1: %d local lights off" % off)
+
+
+## The frame cost of this level is per object, not per triangle: four hundred and ninety separate
+## meshes cost about a millisecond each, which is the whole frame. So the static village is folded
+## into instance buffers and merged surfaces:
+##   * meshes that repeat with the same mesh and material become one MultiMeshInstance3D;
+##   * everything else is appended, surface by surface, into one ArrayMesh per material.
+## Colliders are untouched: they are separate StaticBody3D nodes, and physics was never the cost.
+## Nothing here moves, so nothing here needs its own object.
+func _merge_static_village() -> void:
+	var groups := {}
+	var merge := {}
+	var victims: Array = []
+	var stack: Array = [village]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		if n is MultiMeshInstance3D:
+			continue
+		if mi.get_script() != null or n.get_parent() is GPUParticles3D:
+			continue
+		var nm := String(n.name).to_lower()
+		if nm.contains("flame") or nm.contains("fire") or nm.contains("torch") or nm.contains("glow") or nm.contains("lantern") or nm.contains("smoke"):
+			continue
+		var surfaces := mi.mesh.get_surface_count()
+		if surfaces == 1:
+			var m: Material = mi.get_surface_override_material(0)
+			if m == null:
+				m = mi.mesh.surface_get_material(0)
+			if m == null or not (m is StandardMaterial3D):
+				continue
+			var key := "%d|%d" % [mi.mesh.get_instance_id(), m.get_instance_id()]
+			if not groups.has(key):
+				groups[key] = {"mesh": mi.mesh, "mat": m, "xf": [], "nodes": [], "big": mi.mesh.get_aabb().size.length() >= 4.0}
+			var g: Dictionary = groups[key]
+			(g["xf"] as Array).append(mi.global_transform)
+			(g["nodes"] as Array).append(mi)
+			continue
+		var usable := false
+		for i in surfaces:
+			var m2: Material = mi.get_surface_override_material(i)
+			if m2 == null:
+				m2 = mi.mesh.surface_get_material(i)
+			if m2 == null or not (m2 is StandardMaterial3D):
+				continue
+			usable = true
+			var mk := m2.get_instance_id()
+			if not merge.has(mk):
+				var st := SurfaceTool.new()
+				st.begin(Mesh.PRIMITIVE_TRIANGLES)
+				merge[mk] = {"mat": m2, "st": st}
+			(merge[mk]["st"] as SurfaceTool).append_from(mi.mesh, i, mi.global_transform)
+		if usable:
+			victims.append(mi)
+
+	var made := 0
+	for key in groups.keys():
+		var g2: Dictionary = groups[key]
+		var xf: Array = g2["xf"]
+		if xf.size() < 2:
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = g2["mesh"]
+		mm.instance_count = xf.size()
+		for i in xf.size():
+			mm.set_instance_transform(i, xf[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "MergedMM_%d" % made
+		mmi.multimesh = mm
+		mmi.material_override = g2["mat"]
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if g2["big"] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		village.add_child(mmi)
+		for nd in (g2["nodes"] as Array):
+			victims.append(nd)
+		made += 1
+
+	for mk in merge.keys():
+		var e2: Dictionary = merge[mk]
+		var st2 := e2["st"] as SurfaceTool
+		var arr := st2.commit()
+		if arr == null:
+			continue
+		var mi2 := MeshInstance3D.new()
+		mi2.name = "Merged_%d" % made
+		mi2.mesh = arr
+		mi2.material_override = e2["mat"]
+		village.add_child(mi2)
+		made += 1
+
+	for v in victims:
+		var node := v as Node
+		if node != null and is_instance_valid(node) and node.get_parent() != null:
+			node.get_parent().remove_child(node)
+			node.queue_free()
+	print("[VILLAGE] merged_static_objects=%d replacements=%d" % [victims.size(), made])
 
 
 ## Distance culling for the static village. The frame cost here is per object, not per triangle:
