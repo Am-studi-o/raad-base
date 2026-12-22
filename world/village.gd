@@ -574,7 +574,7 @@ const PBR := {
 const PBR_SETS := {
 	"castle_wall_slates": [0.40, 0.70, 0.95, 1.0, Color(1, 1, 1)],
 	"stone_wall_04": [0.59, 0.68, 0.92, 1.0, Color(1, 1, 1)],
-	"clay_roof_tiles": [0.40, 0.60, 0.88, 1.0, Color(1.25, 1.10, 0.95)],
+	"clay_roof_tiles": [0.20, 0.60, 0.88, 1.0, Color(1.25, 1.10, 0.95), 0.85],
 	"roof_slates_02": [0.33, 0.45, 0.80, 1.0, Color(0.95, 0.98, 1.05)],
 	"dark_planks": [0.50, 0.55, 0.85, 1.0, Color(1, 1, 1)],
 	"medieval_wood": [0.50, 0.60, 0.88, 1.0, Color(1.10, 1.05, 1.00)],
@@ -612,6 +612,10 @@ static func pbr_shader_mat(set_name: String) -> ShaderMaterial:
 	m.set_shader_parameter("ao_strength", 0.85)
 	m.set_shader_parameter("rough_variation", 0.4)
 	m.set_shader_parameter("grime", 0.10)
+	var sat := 1.0
+	if e.size() > 5:
+		sat = float(e[5])
+	m.set_shader_parameter("saturation", sat)
 	_shader_cache[set_name] = m
 	return m
 

@@ -27,6 +27,7 @@ uniform float macro_scale = 0.35;                    // size of the roughness pa
 uniform float ao_strength : hint_range(0.0, 1.0) = 0.8;
 uniform float metallic : hint_range(0.0, 1.0) = 0.0;
 uniform float grime : hint_range(0.0, 0.3) = 0.10;
+uniform float saturation : hint_range(0.0, 1.5) = 1.0;   // 1 = untouched; roofs sit near 0.85
 
 varying vec3 v_world;
 varying vec3 v_wn;
@@ -73,6 +74,10 @@ void fragment() {
 	base *= 1.0 - grime * (1.0 - h);
 
 	vec3 wn = normalize(v_t * nrm.x + v_b * nrm.y + v_wn * nrm.z);
+
+	// one dial for the sets that come out too hot: pull the albedo toward its own luminance
+	float lum = dot(base, vec3(0.2126, 0.7152, 0.0722));
+	base = mix(vec3(lum), base, saturation);
 
 	ALBEDO = base;
 	ROUGHNESS = r;

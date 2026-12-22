@@ -376,7 +376,11 @@ func _spawn_player() -> void:
 	## inside Collider_MarketStand_1_52 and the physics pushed him out by a different amount every
 	## restart, so "the same spawn" was three different points. Free band measured: z 3.80-4.30,
 	## blocked 4.80-8.30, free again from 8.80.
-	player.global_position = Vector3(start.x, start.y + 0.3, start.z + RaadSpec.street_bow(start.x) - 2.8)
+	## The camera pulls back 3.6 m along (-0.88, 0, -0.48) from the hero, and at -2.8 the hero stood
+	## 1.8 m south of the street crown, which put the camera inside the Inn's footprint: its timber
+	## wall filled the left edge of the opening frame a metre from the lens. The spawn now sits on
+	## the crown of the street, so the camera lands on open paving instead of inside a house.
+	player.global_position = Vector3(start.x, start.y + 0.3, start.z + RaadSpec.street_bow(start.x) - 1.0)
 	player.rotation.y = -PI * 0.5
 	## The camera opens looking down the street, the way the hero faces. Left at its scene rotation
 	## the arm looked across the street at a house five metres away, so the first thing a player did
@@ -385,10 +389,81 @@ func _spawn_player() -> void:
 	if arm is Node3D:
 		## Slightly off the street axis and a touch down: dead down the street the first frame was
 		## half sky and one building block. This shows the street with houses on both sides.
-		(arm as Node3D).rotation.y = -PI * 0.5 - 0.5
+		(arm as Node3D).rotation.y = -PI * 0.5 - 0.25
 		(arm as Node3D).rotation.x = -0.10
 	if OS.get_environment("RAAD_SPAWNPROBE") != "":
 		_spawn_probe(start)
+	if OS.get_environment("RAAD_PROPPROBE") != "":
+		_prop_probe()
+
+
+## Development only: which props stand next to the spawn and how far the camera sits from them, so a
+## piece that fills the opening frame can be named instead of guessed.
+func _prop_probe() -> void:
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var cam := get_viewport().get_camera_3d()
+	var cam_pos: Vector3 = player.global_position
+	if cam != null:
+		cam_pos = cam.global_position
+	print("[PROPPROBE] hero=%s cam=%s" % [str(player.global_position), str(cam_pos)])
+	var near: Array = []
+	for n in get_tree().root.find_children("*", "VisualInstance3D", true, false):
+		var vi := n as VisualInstance3D
+		var gb: AABB = vi.global_transform * vi.get_aabb()
+		var dd := _aabb_point_distance(gb, cam_pos)
+		if dd < 4.0:
+			near.append([dd, str(vi.name)])
+	near.sort()
+	for row in near.slice(0, 12):
+		print("[NEARPROBE] d_cam=%.2f %s" % [float(row[0]), str(row[1])])
+
+	# what actually occupies the edges of the opening frame: a ray through the left strip and the
+	# middle names the surface instead of leaving it to a guess from the picture
+	if cam != null:
+		var space := get_world_3d().direct_space_state
+		for pt in [Vector2(8, 400), Vector2(30, 620), Vector2(195, 420), Vector2(360, 300)]:
+			var origin := cam.project_ray_origin(pt)
+			var dir := cam.project_ray_normal(pt)
+			var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * 60.0, 1)
+			var hit := space.intersect_ray(q)
+			if hit.is_empty():
+				print("[RAYPROBE] %s no hit" % str(pt))
+			else:
+				print("[RAYPROBE] %s hit=%s at %s d=%.2f" % [str(pt), str(hit.collider.name), str(hit.position), origin.distance_to(hit.position)])
+	for n in get_tree().root.find_children("*", "Node3D", true, false):
+		if str(n.name) == "Inn" or str(n.name) == "MarketStand_1":
+			var vis := n as VisualInstance3D
+			if vis != null:
+				var gb: AABB = vis.global_transform * vis.get_aabb()
+				print("[AABBPROBE] %s pos=%s size=%s" % [str(n.name), str(gb.position), str(gb.size)])
+	for n in get_tree().root.find_children("*", "Node3D", true, false):
+		var n3 := n as Node3D
+		if n3 == player or player.is_ancestor_of(n3):
+			continue
+		var d: float = n3.global_position.distance_to(player.global_position)
+		var dc: float = n3.global_position.distance_to(cam_pos)
+		if n3 is VisualInstance3D:
+			var box: AABB = (n3 as VisualInstance3D).get_aabb()
+			var gt := n3.global_transform
+			dc = _aabb_point_distance(gt * box, cam_pos)
+			d = _aabb_point_distance(gt * box, player.global_position)
+		if d < 6.0 or dc < 4.0:
+			var par := ""
+			if n3.get_parent() != null:
+				par = str(n3.get_parent().name)
+			print("[PROPPROBE] %s parent=%s d_hero=%.2f d_cam=%.2f at %s" % [n3.name, par, d, dc, str(n3.global_position)])
+
+
+## Distance from a point to a transformed box: the nearest surface, which is what fills the frame.
+func _aabb_point_distance(box: AABB, p: Vector3) -> float:
+	var c := box.get_center()
+	var h := box.size * 0.5
+	var q := Vector3(
+		clampf(p.x, c.x - h.x, c.x + h.x),
+		clampf(p.y, c.y - h.y, c.y + h.y),
+		clampf(p.z, c.z - h.z, c.z + h.z))
+	return q.distance_to(p)
 
 
 ## Development only: which spots along the street are free for the hero's capsule. Prints one line

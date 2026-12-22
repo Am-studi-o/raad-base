@@ -3,17 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dwn7k2eqtv5qt"
-path.s3tc="res://.godot/imported/TinyMetal01_normal.png-96c549ed83b0516028695d68f28d42bb.s3tc.ctex"
-path.etc2="res://.godot/imported/TinyMetal01_normal.png-96c549ed83b0516028695d68f28d42bb.etc2.ctex"
+path="res://.godot/imported/TinyMetal01_normal.png-96c549ed83b0516028695d68f28d42bb.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://demo_level/gridmap/gridmap_materials/TinyMetal01_normal.png"
-dest_files=["res://.godot/imported/TinyMetal01_normal.png-96c549ed83b0516028695d68f28d42bb.s3tc.ctex", "res://.godot/imported/TinyMetal01_normal.png-96c549ed83b0516028695d68f28d42bb.etc2.ctex"]
+dest_files=["res://.godot/imported/TinyMetal01_normal.png-96c549ed83b0516028695d68f28d42bb.ctex"]
 
 [params]
 
