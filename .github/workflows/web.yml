@@ -63,6 +63,7 @@ jobs:
         # right node paths and indices instead of guessing them.
         run: |
           ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --script res://tools/inspect_scene.gd 2>&1 | grep -E 'INSPECT' || true
+          ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --script res://tools/inspect_player.gd 2>&1 | grep -E 'PLAYER' || true
 
       - name: Export WebGL
         run: |
