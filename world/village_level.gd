@@ -72,6 +72,13 @@ func _ready() -> void:
 	## rate can be attributed to the lights instead of guessed at.
 	if _query().contains("nolights=1"):
 		_kill_local_lights()
+	## Diagnosis: the moon casts a four-split shadow map, which means the whole village is drawn four
+	## more times every frame. On a GL Compatibility renderer that is the most expensive thing in the
+	## level and the least visible at night.
+	if _query().contains("noshadow=1"):
+		for n in find_children("*", "DirectionalLight3D", true, false):
+			(n as DirectionalLight3D).shadow_enabled = false
+		print("[VILLAGE] noshadow=1: directional shadows off")
 	_shot_mode()
 	if OS.get_environment("RAAD_PERF") != "":
 		_perf_probe()
