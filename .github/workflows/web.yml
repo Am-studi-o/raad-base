@@ -79,14 +79,19 @@ jobs:
           cd build/web
           SHA="${GITHUB_SHA::7}"
           # Pages serves index.pck with max-age=600, so a phone can keep an old build for ten
-          # minutes after a deploy. The engine names the pack and the wasm after "executable" in
-          # its config, so renaming the files alone breaks the load: the config has to move too.
-          mv index.pck "index-${SHA}.pck"
-          mv index.wasm "index-${SHA}.wasm"
+          # minutes after a deploy. The engine names the pack, the wasm and the audio worklet after
+          # "executable" in its config, so every sidecar moves with it. index.js stays put: it is
+          # the entry point the page loads directly.
+          for f in index.pck index.wasm index.audio.worklet.js index.worker.js; do
+            [ -f "$f" ] || continue
+            suffix="${f#index.}"
+            mv "$f" "index-${SHA}.${suffix}"
+            sed -i "s|${f}|index-${SHA}.${suffix}|g" index.html
+          done
           sed -i "s/\"executable\":\"index\"/\"executable\":\"index-${SHA}\"/" index.html
-          sed -i "s/index\.pck/index-${SHA}.pck/g; s/index\.wasm/index-${SHA}.wasm/g" index.html
           grep -q "\"executable\":\"index-${SHA}\"" index.html
           grep -q "index-${SHA}.pck" index.html
+          grep -q "index-${SHA}.wasm" index.html
           sed -i 's|<head>|<head>\n<meta http-equiv="cache-control" content="no-store">\n<meta http-equiv="expires" content="0">|' index.html
           ls -la
 
