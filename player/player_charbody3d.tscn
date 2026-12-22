@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://player/player_anim_tree.gd" id="3_f2g20"]
 [ext_resource type="Script" path="res://player/equipment_system/equipment_system.gd" id="4_bebk6"]
 [ext_resource type="PackedScene" uid="uid://dva7owhrl4wew" path="res://player/equipment_system/equipment/sword.tscn" id="5_d7elj"]
+[ext_resource type="Script" path="res://tools/dump_equipment.gd" id="99_dump"]
 [ext_resource type="PackedScene" uid="uid://cppm5fkbguoqx" path="res://player/equipment_system/equipment/Ax.tscn" id="6_iekbc"]
 [ext_resource type="AudioStream" uid="uid://c318jpy76ckxp" path="res://audio/SoundFX/hit/hit_blunt_02.wav" id="6_poyxp"]
 [ext_resource type="Script" path="res://audio/SoundFXSystem.gd" id="6_wnkxc"]
@@ -1851,6 +1852,9 @@ skeleton = NodePath("../..")
 script = ExtResource("26_bvh58")
 lifetime = 0.0
 origin_node = NodePath("../RightHand/HandPivot")
+
+[node name="EquipmentDump" type="Node" parent="."]
+script = ExtResource("99_dump")
 
 [node name="GadgetSystem" type="Node3D" parent="." node_paths=PackedStringArray("player_node", "held_mount_point", "stored_mount_point")]
 script = ExtResource("4_bebk6")
