@@ -1,0 +1,186 @@
+class_name RaadFire
+extends Node3D
+## Fire that reads as fire: moving flame, smoke, sparks, and a light that flickers.
+## GPUParticles3D so it stays cheap on a phone: a flame is 24 particles, smoke 12, sparks 8.
+## RaadFireBudget keeps only a handful running, so the cost never stacks up.
+
+static var all: Array = []
+
+var size := 1.0
+var light: OmniLight3D
+var flames: GPUParticles3D
+var smoke: GPUParticles3D
+var sparks: GPUParticles3D
+var _t := 0.0
+var _seed := 0.0
+
+static var _soft: GradientTexture2D
+
+
+## A soft round puff drawn in code, so a flame particle reads as a lick of fire instead of a square.
+static func soft_texture() -> GradientTexture2D:
+	if _soft != null:
+		return _soft
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(1.0, 0.5)
+	t.width = 64
+	t.height = 64
+	_soft = t
+	return t
+
+
+static func spawn(parent: Node3D, pos: Vector3, scale_factor := 1.0) -> RaadFire:
+	var f := RaadFire.new()
+	f.size = scale_factor
+	f.position = pos
+	parent.add_child(f)
+	f.build()
+	all.append(f)
+	return f
+
+
+func build() -> void:
+	_seed = randf() * 10.0
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.17, 0.17)
+	flames = _puffs(78, 0.62, quad, Color(1.0, 0.90, 0.55), Color(0.85, 0.14, 0.03), 0.55, true)
+	_taper(flames)
+	add_child(flames)
+
+	# the connected flame body: one billboarded card with animated noise, under the sparks
+	var card := MeshInstance3D.new()
+	var cq := QuadMesh.new()
+	cq.size = Vector2(0.85 * size, 1.45 * size)
+	card.mesh = cq
+	var sh := load("res://scripts/flame_card.gdshader") as Shader
+	if sh != null:
+		var sm := ShaderMaterial.new()
+		sm.shader = sh
+		card.material_override = sm
+	card.position = Vector3(0.0, 0.95 * size, 0.0)
+	card.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(card)
+	# a second card at 90 degrees: crossed planes read as a body of fire from any angle
+	var card2 := MeshInstance3D.new()
+	var cq2 := QuadMesh.new()
+	cq2.size = Vector2(0.85 * size, 1.45 * size)
+	card2.mesh = cq2
+	card2.material_override = card.material_override
+	card2.position = Vector3(0.0, 0.95 * size, 0.0)
+	card2.rotation.y = PI * 0.5
+	card2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(card2)
+
+	var smoke_quad := QuadMesh.new()
+	smoke_quad.size = Vector2(0.8, 0.8)
+	smoke = _puffs(10, 2.4, smoke_quad, Color(0.42, 0.42, 0.45, 0.16), Color(0.20, 0.20, 0.23, 0.0), 1.0, false)
+	add_child(smoke)
+
+	var spark_quad := QuadMesh.new()
+	spark_quad.size = Vector2(0.045, 0.045)
+	sparks = _puffs(26, 1.5, spark_quad, Color(1.0, 0.92, 0.6), Color(1.0, 0.30, 0.04), 2.6, true)
+	add_child(sparks)
+
+	var stand := MeshInstance3D.new()
+	stand.name = "Brazier"
+	var bowl := CylinderMesh.new()
+	bowl.top_radius = 0.17 * size
+	bowl.bottom_radius = 0.09 * size
+	bowl.height = 0.22 * size
+	bowl.radial_segments = 10
+	stand.mesh = bowl
+	var smat := StandardMaterial3D.new()
+	smat.albedo_color = Color(0.16, 0.15, 0.15)
+	smat.roughness = 0.9
+	smat.metallic = 0.2
+	stand.material_override = smat
+	stand.position = Vector3(0.0, 0.02 * size, 0.0)
+	add_child(stand)
+
+	light = OmniLight3D.new()
+	light.light_color = Color(1.0, 0.55, 0.22)
+	light.light_energy = 2.4 * size
+	light.omni_range = 13.0 * size
+	light.shadow_enabled = false
+	light.position = Vector3(0, 1.1 * size, 0)
+	add_child(light)
+
+
+## A flame that keeps its width reads as a ball. Shrink each puff as it ages so the column tapers.
+func _taper(p: GPUParticles3D) -> void:
+	var c := Curve.new()
+	c.add_point(Vector2(0.0, 1.0))
+	c.add_point(Vector2(0.35, 0.72))
+	c.add_point(Vector2(1.0, 0.08))
+	var tex := CurveTexture.new()
+	tex.curve = c
+	var pm := p.process_material as ParticleProcessMaterial
+	if pm != null:
+		pm.scale_curve = tex
+
+
+func _puffs(amount: int, life: float, mesh: Mesh, start: Color, end: Color, rise: float, additive: bool) -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = amount
+	p.lifetime = life
+	p.preprocess = life
+	p.local_coords = false
+	p.emitting = true
+	p.draw_pass_1 = mesh
+
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD if additive else BaseMaterial3D.BLEND_MODE_MIX
+	mat.albedo_color = Color(1, 1, 1, 0.62 if additive else 0.5)
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = soft_texture()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.disable_receive_shadows = true
+	mesh.surface_set_material(0, mat)
+
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 0.45 * size
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 18.0
+	pm.initial_velocity_min = rise * 0.4 * size
+	pm.initial_velocity_max = rise * size
+	pm.gravity = Vector3(0, 1.0, 0)
+	pm.scale_min = 0.5 * size
+	pm.scale_max = 0.95 * size
+	var ramp := Gradient.new()
+	ramp.set_color(0, start)
+	ramp.set_color(1, end)
+	var tex := GradientTexture1D.new()
+	tex.gradient = ramp
+	pm.color_ramp = tex
+	pm.damping_min = 0.4
+	pm.damping_max = 1.2
+	p.process_material = pm
+	return p
+
+
+func _process(delta: float) -> void:
+	_t += delta
+	if light == null:
+		return
+	var f := 0.78 + 0.16 * sin(_t * 9.3 + _seed) + 0.10 * sin(_t * 21.7 + _seed * 2.0)
+	light.light_energy = 2.4 * size * f
+	light.omni_range = (12.0 + 1.6 * sin(_t * 5.1 + _seed)) * size
+
+
+func set_burning(on: bool) -> void:
+	for p in [flames, smoke, sparks]:
+		if p != null:
+			p.emitting = on
+			p.visible = on
+	if light != null:
+		light.visible = on

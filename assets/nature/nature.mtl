@@ -1,0 +1,34 @@
+# RAAD natural set materials
+newmtl mat_bark
+Ka 0.05 0.05 0.05
+Kd 0.22 0.21 0.20
+Ks 0.00 0.00 0.00
+Ns 4
+illum 2
+map_Kd bark_1024.png
+
+newmtl mat_rock
+Ka 0.05 0.05 0.05
+Kd 0.30 0.30 0.31
+Ks 0.00 0.00 0.00
+Ns 4
+illum 2
+map_Kd rock_1024.png
+
+newmtl mat_grass
+Ka 0.05 0.05 0.05
+Kd 0.34 0.33 0.29
+Ks 0.00 0.00 0.00
+Ns 2
+illum 2
+map_Kd grass_512.png
+map_d grass_512.png
+
+newmtl mat_shrub
+Ka 0.05 0.05 0.05
+Kd 0.26 0.25 0.22
+Ks 0.00 0.00 0.00
+Ns 2
+illum 2
+map_Kd shrub_512.png
+map_d shrub_512.png

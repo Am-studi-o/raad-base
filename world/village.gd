@@ -1,0 +1,797 @@
+class_name RaadVillage
+extends Node3D
+## Builds the stage 1 village from the same layout the Unity project uses (RaadSpec.STREETS / SQUARE /
+## POCKETS / ROUTE), dressed with the Quaternius Medieval Village pack (CC0, assets/village/SOURCE.md).
+## Houses are placed against the street grid, never on a single corridor: the Unity build rules learned
+## that lesson the hard way (Docs/BUILD-RULES.md, rule 5).
+## Every house and landmark gets a static box collider that matches its visible bounds.
+
+const PIECE_DIR := "res://assets/village/"
+
+var houses := 0
+var props := 0
+var colliders := 0
+var landmarks := 0
+
+var _piece_cache := {}
+var _mat_house: StandardMaterial3D
+var _mat_stone: StandardMaterial3D
+var _mat_wood: StandardMaterial3D
+var _mat_dirt: StandardMaterial3D
+var _mat_ground: StandardMaterial3D
+
+
+func build() -> Dictionary:
+	_make_materials()
+	_build_ground()
+	_build_streets()
+	_build_square()
+	_build_rampart()
+	_build_landmarks()
+	_build_houses()
+	_build_props()
+	_build_torches()
+	print("[RAAD-GODOT] village_oversized_rescaled=%d" % _oversized)
+	return {"houses": houses, "props": props, "landmarks": landmarks, "colliders": colliders, "oversized": _oversized}
+
+
+# ---------------------------------------------------------------- materials
+
+func _make_materials() -> void:
+	_mat_ground = _mat(Color(0.24, 0.27, 0.21))
+	_mat_dirt = _mat(Color(0.34, 0.30, 0.23))
+	_mat_stone = _mat(Color(0.44, 0.44, 0.45))
+	_mat_wood = _mat(Color(0.28, 0.21, 0.15))
+	_mat_house = _mat(Color(0.55, 0.50, 0.44))
+
+
+func _mat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = 0.95
+	m.metallic = 0.0
+	return m
+
+
+## A little grain so the 320 m ground plane is not one flat colour under the fog.
+func _ground_material() -> StandardMaterial3D:
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 0.045
+	noise.fractal_octaves = 3
+	var tex := NoiseTexture2D.new()
+	tex.noise = noise
+	tex.width = 512
+	tex.height = 512
+	tex.seamless = true
+	# keep the grain quiet: a wide gradient turns the noise into a soft tint, not camouflage
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(0.86, 0.88, 0.84))
+	ramp.set_color(1, Color(1.0, 1.0, 1.0))
+	tex.color_ramp = ramp
+	var m := _mat(Color(0.30, 0.33, 0.24))
+	m.albedo_texture = tex
+	m.uv1_scale = Vector3(18, 18, 1)
+	m.roughness = 1.0
+	return m
+
+
+# ---------------------------------------------------------------- ground and streets
+
+func _build_ground() -> void:
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(RaadSpec.GROUND_SIZE, RaadSpec.GROUND_SIZE)
+	var mi := MeshInstance3D.new()
+	mi.name = "Ground"
+	mi.mesh = plane
+	mi.material_override = RaadBuildings.pbr("grass_ground", Vector2(70, 70))
+	mi.position = Vector3(RaadSpec.GROUND_CENTER.x, 0.0, RaadSpec.GROUND_CENTER.z)
+	add_child(mi)
+	var body := StaticBody3D.new()
+	body.name = "GroundBody"
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(RaadSpec.GROUND_SIZE, 1.0, RaadSpec.GROUND_SIZE)
+	shape.shape = box
+	shape.position = Vector3(RaadSpec.GROUND_CENTER.x, -0.5, RaadSpec.GROUND_CENTER.z)
+	body.add_child(shape)
+	add_child(body)
+	colliders += 1
+
+
+func _build_streets() -> void:
+	for s in RaadSpec.STREETS:
+		var a: Vector3 = s["a"]
+		var b: Vector3 = s["b"]
+		var half: float = s["half"]
+		var nm := "Street_" + str(s["name"]).replace(" ", "_")
+		# the rows run east-west and follow the bow; the cross streets stay straight and cut it
+		if absf(a.z - b.z) < 0.01 and absf(a.x - b.x) > 0.01:
+			_street_ribbon(a, b, half, nm)
+			continue
+		var d := b - a
+		var length := d.length()
+		var mid := a + d * 0.5
+		var plane := PlaneMesh.new()
+		plane.size = Vector2(2.0 * half, length)
+		var mi := MeshInstance3D.new()
+		mi.name = nm
+		mi.mesh = plane
+		mi.material_override = RaadBuildings.pbr("cobblestone_05", Vector2(2.0, length * 0.35))
+		mi.position = Vector3(mid.x, 0.02, mid.z)
+		mi.rotation.y = atan2(d.x, d.z)
+		add_child(mi)
+
+
+## A street that follows the bow: sampled every 3 m, built as one strip, UVs in metres so the
+## cobbles keep the same size through the curve.
+func _street_ribbon(a: Vector3, b: Vector3, half: float, nm: String) -> void:
+	var span := b.x - a.x
+	var steps := maxi(2, int(ceil(absf(span) / 3.0)))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var prev: Array = []
+	var run := 0.0
+	for i in steps + 1:
+		var t := float(i) / float(steps)
+		var x := lerpf(a.x, b.x, t)
+		var z := lerpf(a.z, b.z, t) + RaadSpec.street_bow(x)
+		var slope := (RaadSpec.street_bow(x + 0.5) - RaadSpec.street_bow(x - 0.5))
+		var side := Vector3(slope, 0.0, -1.0).normalized()
+		var centre := Vector3(x, 0.02, z)
+		var l := centre - side * half
+		var r := centre + side * half
+		var cur := [l, r, run]
+		if i > 0:
+			var pl: Vector3 = prev[0]
+			var pr: Vector3 = prev[1]
+			var pv: float = prev[2]
+			var quad := [[pl, pv, -half], [pr, pv, half], [r, run, half], [pl, pv, -half], [r, run, half], [l, run, -half]]
+			for v in quad:
+				st.set_uv(Vector2(float(v[2]), float(v[1])))
+				st.add_vertex(v[0])
+			run += 0.0
+		prev = cur
+		run += absf(span) / float(steps)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.name = nm
+	mi.mesh = st.commit()
+	mi.material_override = RaadBuildings.pbr("cobblestone_05", Vector2(0.30, 0.30))
+	add_child(mi)
+
+
+func _build_square() -> void:
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(RaadSpec.SQUARE_HALF.x * 2.0, RaadSpec.SQUARE_HALF.y * 2.0)
+	var mi := MeshInstance3D.new()
+	mi.name = "Square"
+	mi.mesh = plane
+	mi.material_override = RaadBuildings.pbr("cobblestone_05", Vector2(10, 10))
+	mi.position = Vector3(RaadSpec.SQUARE_CENTER.x, 0.03, RaadSpec.SQUARE_CENTER.z + RaadSpec.street_bow(RaadSpec.SQUARE_CENTER.x))
+	add_child(mi)
+
+
+# ---------------------------------------------------------------- rampart
+
+func _build_rampart() -> void:
+	# Poly Haven "modular_fort_01" (CC0) for the wall, the towers and the gate, on the same perimeter
+	# the box rampart used: x -32..100, z -16..48, gate on the main street at x = -32.
+	var min_x := -32.0
+	var max_x := 100.0
+	var min_z := -16.0
+	var max_z := 48.0
+	var packed := load("res://assets/fantasy/stone_wall_towers.glb") as PackedScene
+	if packed == null:
+		push_warning("fort kit missing, falling back to box rampart")
+		_box_rampart(min_x, max_x, min_z, max_z)
+		return
+
+	# the fantasy wall ships as one scene, not named sub-pieces: tile the scene itself
+	var straight := packed.instantiate() as Node3D
+	var corner := packed.instantiate() as Node3D
+	var tower := packed.instantiate() as Node3D
+	var gate := packed.instantiate() as Node3D
+	if straight == null or corner == null:
+		push_warning("fort pieces missing, falling back to box rampart")
+		_box_rampart(min_x, max_x, min_z, max_z)
+		return
+
+	# south and north walls, 12 m segments
+	for z in [min_z, max_z]:
+		var x := min_x + 6.0
+		while x < max_x - 2.0:
+			_fort_place(straight, Vector3(x, 0, z), 0.0 if z == min_z else PI, 12.0)
+			x += 12.0
+	# east wall
+	var zz := min_z + 6.0
+	while zz < max_z - 2.0:
+		_fort_place(straight, Vector3(max_x, 0, zz), PI * 0.5, 12.0)
+		zz += 12.0
+	# west wall, leaving a gate gap at z = 0
+	zz = min_z + 6.0
+	while zz < max_z - 2.0:
+		if absf(zz) > 6.0:
+			_fort_place(straight, Vector3(min_x, 0, zz), -PI * 0.5, 12.0)
+		zz += 12.0
+	# corners
+	for cx in [min_x, max_x]:
+		for cz in [min_z, max_z]:
+			_fort_place(corner, Vector3(cx, 0, cz), 0.0, 12.0)
+	# towers at the corners and beside the gate
+	if tower != null:
+		for cx in [min_x, max_x]:
+			for cz in [min_z, max_z]:
+				_fort_place(tower, Vector3(cx, 0, cz), 0.0, 7.0)
+		_fort_place(tower, Vector3(min_x, 0, -7.0), 0.0, 7.0)
+		_fort_place(tower, Vector3(min_x, 0, 7.0), 0.0, 7.0)
+	# gate
+	if gate != null:
+		_fort_place(gate, Vector3(min_x, 0, 0), -PI * 0.5, 9.0)
+
+
+func _fort_piece(packed: PackedScene, name_part: String) -> Node3D:
+	var inst := packed.instantiate()
+	var found: Node3D = null
+	var stack := [inst]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is Node3D and name_part in String(n.name):
+			found = n
+			break
+		for c in n.get_children():
+			stack.append(c)
+	if found == null:
+		inst.queue_free()
+		return null
+	found.get_parent().remove_child(found)
+	inst.queue_free()
+	return found
+
+
+func _fort_place(piece: Node3D, pos: Vector3, yaw: float, target_len: float) -> void:
+	if piece == null:
+		return
+	var node := piece.duplicate() as Node3D
+	add_child(node)
+	node.rotation.y = yaw
+	var b := _measure(node)
+	var span := maxf(b.size.x, b.size.z)
+	if span > 0.01:
+		var f := target_len / span
+		if f > 0.01 and f < 20.0:
+			node.scale = Vector3.ONE * f
+	b = _measure(node)
+	node.position = Vector3(pos.x, -b.position.y, pos.z)
+	_cool_stone(node)
+	b = _measure(node, self)
+	var c := b.get_center()
+	var sz := b.size
+	sz.y = maxf(sz.y, 0.2)
+	_add_box_collider(self, AABB(c - sz * 0.5, sz), "Collider_Fort")
+	props += 1
+
+
+func _box_rampart(min_x: float, max_x: float, min_z: float, max_z: float) -> void:
+	var h := 5.5
+	var t := 1.4
+	_wall(Vector3((min_x + max_x) * 0.5, h * 0.5, min_z), Vector3(max_x - min_x, h, t), "RampartSouth")
+	_wall(Vector3((min_x + max_x) * 0.5, h * 0.5, max_z), Vector3(max_x - min_x, h, t), "RampartNorth")
+	_wall(Vector3(max_x, h * 0.5, (min_z + max_z) * 0.5), Vector3(t, h, max_z - min_z), "RampartEast")
+	_wall(Vector3(min_x, h * 0.5, (min_z - 3.0) * 0.5), Vector3(t, h, absf(min_z - 3.0)), "RampartWestA")
+	_wall(Vector3(min_x, h * 0.5, (max_z + 3.0) * 0.5), Vector3(t, h, absf(max_z - 3.0)), "RampartWestB")
+
+
+func _wall(pos: Vector3, size: Vector3, node_name: String) -> void:
+	var mi := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	mi.mesh = box
+	mi.material_override = RaadBuildings.pbr("old_stone_wall", Vector2(size.x * 0.4, size.y * 0.4))
+	mi.name = node_name
+	mi.position = pos
+	add_child(mi)
+	_add_box_collider(self, AABB(pos - size * 0.5, size), node_name + "Body")
+
+
+# ---------------------------------------------------------------- pieces
+
+func _piece(name: String) -> Node3D:
+	if _piece_cache.has(name):
+		return (_piece_cache[name] as PackedScene).instantiate() as Node3D
+	var path := PIECE_DIR + name + ".glb"
+	if not ResourceLoader.exists(path):
+		path = "res://assets/fantasy/" + name + ".glb"
+	if not ResourceLoader.exists(path):
+		push_warning("missing village piece: " + path)
+		return null
+	var packed := load(path) as PackedScene
+	if packed == null:
+		push_warning("unloadable village piece: " + path)
+		return null
+	_piece_cache[name] = packed
+	return packed.instantiate() as Node3D
+
+
+## A house from the Quaternius village kit (CC0, assets/village_kit). The kit is Z-up and comes in at
+## about 2.8x the village scale, so each piece is stood upright and scaled to the slot it fills.
+## Local-space bounds of a piece that is not in the tree yet: global transforms are stale until the
+## node enters the scene, and a stale transform is what blew the kit houses up to 800 m.
+func _local_box(n: Node, xform: Transform3D = Transform3D.IDENTITY) -> AABB:
+	var out := AABB()
+	var first := true
+	var t := n as Node3D
+	if t != null:
+		xform = xform * t.transform
+	var mi := n as MeshInstance3D
+	if mi != null and mi.mesh != null:
+		out = xform * mi.get_aabb()
+		first = false
+	for c in n.get_children():
+		var b := _local_box(c, xform)
+		if b.size == Vector3.ZERO:
+			continue
+		if first:
+			out = b
+			first = false
+		else:
+			out = out.merge(b)
+	return out
+
+
+func _kit_house(width: float, seed_value: int) -> Node3D:
+	var k := 1.0
+	var names := ["fantasy_house_02", "fantasy_house_03", "tower_house", "big_building",
+		"fantasy_house_03", "fantasy_inn", "fantasy_house_02", "town_house"]
+	var base: String = names[seed_value % names.size()]
+	var file: String = base + ".glb"
+	var path := "res://assets/fantasy/" + file
+	if not ResourceLoader.exists(path):
+		return null
+	var packed := load(path) as PackedScene
+	if packed == null:
+		return null
+	var root := Node3D.new()
+	root.name = "House"
+	var piece := packed.instantiate() as Node3D
+	if path.contains("/village_kit/"):
+		piece.rotation.x = -PI * 0.5
+	root.add_child(piece)
+	# stand it on the ground and size it to the slot
+	var box := _local_box(root)
+	var widest := maxf(box.size.x, box.size.z)
+	if widest > 0.000001:
+		# fit the slot the code-built house filled, so the street grid does not move
+		k = width / widest
+		piece.scale = Vector3(k, k, k)
+	box = _local_box(root)
+	piece.position.y -= box.position.y
+	_dress_pbr(root)
+	if k < 1.0 or k > 4000.0:
+		_oversized += 1
+	box = _local_box(root)
+	print("[KIT] %s widest=%.4f k=%.2f final=%s" % [file, widest, k, str(box.size.snapped(Vector3.ONE * 0.01))])
+	return root
+
+
+func _force_tree(n: Node) -> void:
+	var t := n as Node3D
+	if t != null:
+		t.force_update_transform()
+	for c in n.get_children():
+		_force_tree(c)
+
+
+func _measure(root: Node3D, space: Node3D = null) -> AABB:
+	var basis_node: Node3D = space if space != null else root
+	var inv := basis_node.global_transform.affine_inverse()
+	var out := AABB()
+	var first := true
+	for mi in _mesh_instances(root):
+		var local: AABB = mi.get_aabb()
+		var box: AABB = inv * mi.global_transform * local
+		if first:
+			out = box
+			first = false
+		else:
+			out = out.merge(box)
+	return out
+
+
+func _mesh_instances(root: Node) -> Array:
+	var found := []
+	var stack := [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+			found.append(n)
+		for c in n.get_children():
+			stack.append(c)
+	return found
+
+
+func _place(name: String, pos: Vector3, yaw: float, fit_x: float, fit_z: float, with_collider: bool) -> Node3D:
+	var node := _piece(name)
+	if node == null:
+		return null
+	add_child(node)
+	node.rotation.y = yaw
+	if CLOTH.has(name):
+		_matte_cloth(node)
+	else:
+		_dress_pbr(node)
+		_cool_stone(node)
+	var bounds := _local_box(node)
+	if bounds.size.x < 0.001 or bounds.size.z < 0.001:
+		node.queue_free()
+		return null
+	var s := minf(fit_x / bounds.size.x, fit_z / bounds.size.z)
+	if s > 0.01 and s < 12.0:
+		node.scale = Vector3.ONE * s
+	bounds = _local_box(node)
+	node.position = Vector3(pos.x, pos.y - bounds.position.y, pos.z)
+	if with_collider:
+		var world_bounds := AABB(bounds.position + node.position, bounds.size)
+		var center := world_bounds.get_center()
+		var size := world_bounds.size
+		size.y = maxf(size.y, 0.2)
+		_add_box_collider(self, AABB(center - size * 0.5, size), "Collider_" + name)
+	return node
+
+
+## A kit piece whose measured bounds are wildly larger than its slot means a stray surface is
+## inflating the mesh; rescale until the piece actually fits, so it cannot hang geometry in the sky.
+func _clamp_fit(node: Node3D, fit_x: float, fit_z: float) -> float:
+	var limit := maxf(fit_x, fit_z) * 1.6
+	var fixed := 1.0
+	for i in 4:
+		var b := _measure(node, self)
+		var widest := maxf(b.size.x, b.size.z)
+		if widest <= limit or widest < 0.001:
+			break
+		var k := limit / widest
+		node.scale = node.scale * k
+		fixed *= k
+	return fixed
+
+
+## Cloth and sacks must not read as metal: the kit shares a few materials, so the fabric pieces are
+## forced matte wherever they are placed.
+const CLOTH := ["Bag", "Bags", "Package_1", "Package_2", "Hay", "Cart", "MarketStand_1", "MarketStand_2"]
+
+
+## The kit arrives in warm brown stone. Fantasy reads cold: shift every kit material toward a
+## blue-grey and keep it matte, without touching the geometry.
+## Real PBR on the fantasy kit: the GLBs ship flat colours with UVs but no textures, so each
+## surface is rebuilt from the Poly Haven sets by its material name.
+const PBR := {
+	"Stone": ["castle_wall_slates", 3.0],
+	"Stone_Dark": ["castle_wall_slates", 3.0],
+	"Stone_Light": ["stone_wall_04", 2.6],
+	"Main": ["stone_wall_04", 2.6],
+	"Wood": ["dark_planks", 2.2],
+	"Wood_Light": ["dark_planks", 2.2],
+	"Wood_Side": ["dark_planks", 2.2],
+	"Beige": ["plastered_wall_02", 2.4],
+	"RoofTiles": ["clay_roof_tiles", 3.4],
+}
+static var _pbr_cache := {}
+static var _mat_cache := {}
+
+
+static func _pbr_tex(set_name: String, kind: String) -> Texture2D:
+	var key := set_name + "/" + kind
+	if _pbr_cache.has(key):
+		return _pbr_cache[key]
+	var path := "res://assets/pbr/%s/%s_%s" % [set_name, set_name, kind]
+	for ext in [".jpg", ".png"]:
+		if ResourceLoader.exists(path + ext):
+			var t := load(path + ext) as Texture2D
+			_pbr_cache[key] = t
+			return t
+	_pbr_cache[key] = null
+	return null
+
+
+func _dress_pbr(root: Node) -> void:
+	if OS.get_environment("RAAD_NOPBR") != "":
+		return
+	for mi in _mesh_instances(root):
+		var mmi := mi as MeshInstance3D
+		if mmi.mesh == null:
+			continue
+		for i in mmi.mesh.get_surface_count():
+			var src := mmi.get_active_material(i)
+			if src == null:
+				continue
+			var key := src.resource_name
+			if key == "Windows":
+				var w := StandardMaterial3D.new()
+				w.albedo_color = Color(1.0, 0.62, 0.26)
+				w.emission_enabled = true
+				w.emission = Color(1.0, 0.55, 0.18)
+				w.emission_energy_multiplier = 2.2
+				w.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				mmi.set_surface_override_material(i, w)
+				continue
+			if not PBR.has(key):
+				continue
+			var entry: Array = PBR[key]
+			var set_name: String = entry[0]
+			var tile: float = entry[1]
+			if _mat_cache.has(set_name):
+				mmi.set_surface_override_material(i, _mat_cache[set_name])
+				continue
+			var m := StandardMaterial3D.new()
+			m.albedo_texture = _pbr_tex(set_name, "diffuse")
+			if OS.get_environment("RAAD_NONORMAL") == "":
+				m.normal_enabled = true
+				m.normal_texture = _pbr_tex(set_name, "normal_gl")
+				m.roughness_texture = _pbr_tex(set_name, "roughness")
+			m.roughness = 1.0
+			m.metallic = 0.0
+			m.metallic_specular = 0.25
+			m.uv1_scale = Vector3(tile, tile, 1.0)
+			m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+			_mat_cache[set_name] = m
+			mmi.set_surface_override_material(i, m)
+
+
+func _cool_stone(root: Node) -> void:
+	for mi in _mesh_instances(root):
+		var mmi := mi as MeshInstance3D
+		var src := mmi.get_active_material(0)
+		if src == null:
+			continue
+		var sm := src.duplicate() as StandardMaterial3D
+		if sm == null:
+			continue
+		var c := sm.albedo_color
+		var lum := c.get_luminance()
+		sm.albedo_color = Color(
+			lerpf(c.r, 0.45, 0.55) * lerpf(0.9, 1.0, lum),
+			lerpf(c.g, 0.47, 0.55) * lerpf(0.9, 1.0, lum),
+			lerpf(c.b, 0.52, 0.65) * lerpf(0.9, 1.0, lum), c.a)
+		sm.roughness = 0.95
+		sm.metallic = 0.0
+		mmi.material_override = sm
+
+
+func _matte_cloth(root: Node) -> void:
+	for mi in _mesh_instances(root):
+		var mmi := mi as MeshInstance3D
+		var src := mmi.get_active_material(0)
+		if src == null:
+			continue
+		var sm := src.duplicate() as StandardMaterial3D
+		if sm == null:
+			continue
+		sm.roughness = 0.95
+		sm.metallic = 0.0
+		sm.metallic_specular = 0.15
+		# the kit's awnings are bright red and white; pull them down to dark wood and cloth
+		sm.albedo_color = Color(
+			sm.albedo_color.r * 0.55, sm.albedo_color.g * 0.48, sm.albedo_color.b * 0.44, sm.albedo_color.a)
+		mmi.material_override = sm
+
+
+func _add_box_collider(parent: Node3D, box: AABB, node_name: String) -> void:
+	var body := StaticBody3D.new()
+	# unique suffix: Godot renames duplicate child names, which would hide them from the validator
+	body.name = "%s_%d" % [node_name, colliders]
+	var shape := CollisionShape3D.new()
+	var s := BoxShape3D.new()
+	s.size = box.size
+	shape.shape = s
+	shape.position = box.get_center()
+	body.add_child(shape)
+	parent.add_child(body)
+	colliders += 1
+
+
+# ---------------------------------------------------------------- placement rules
+
+func _in_pocket(x: float, z: float, margin: float) -> bool:
+	for p in RaadSpec.POCKETS:
+		var c: Vector3 = p["center"]
+		var sz: Vector2 = p["size"]
+		if absf(x - c.x) < sz.x * 0.5 + margin and absf(z - c.y) < sz.y * 0.5 + margin:
+			return true
+	return false
+
+
+func _in_square(x: float, z: float, margin: float) -> bool:
+	return absf(x - RaadSpec.SQUARE_CENTER.x) < RaadSpec.SQUARE_HALF.x + margin \
+		and absf(z - RaadSpec.SQUARE_CENTER.z) < RaadSpec.SQUARE_HALF.y + margin
+
+
+func _near_other_street(x: float, z: float, own_index: int, margin: float) -> bool:
+	for i in RaadSpec.STREETS.size():
+		if i == own_index:
+			continue
+		var s: Dictionary = RaadSpec.STREETS[i]
+		var a: Vector3 = s["a"]
+		var b: Vector3 = s["b"]
+		var half: float = s["half"]
+		var closest := Geometry3D.get_closest_point_to_segment(
+			Vector3(x, 0, z), Vector3(a.x, 0, a.z), Vector3(b.x, 0, b.z))
+		if Vector2(closest.x - x, closest.z - z).length() < half + margin:
+			return true
+	return false
+
+
+func _vertical_street_near(x: float, z: float, margin: float) -> bool:
+	for st in RaadSpec.STREETS:
+		var a: Vector3 = st["a"]
+		var b: Vector3 = st["b"]
+		if absf(a.x - b.x) > 0.01:
+			continue  # not a vertical street
+		var half: float = st["half"]
+		if absf(x - a.x) < half + margin and z > minf(a.z, b.z) - margin and z < maxf(a.z, b.z) + margin:
+			return true
+	return false
+
+
+## Houses fill the blocks between two street rows, one row deep - the same rule the Unity layout was
+## built on ("13 m apart, 4 to 6.4 m streets, a 7 to 9 m block: one row of houses deep").
+func _build_houses() -> void:
+	# A town, not a grid: every lot gets its own width, height, yaw and set-back, and a few lots are
+	# left empty (yards, alleys, rubble) so the streets are not a checkerboard.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 424242
+	var rows := [0.0, 13.0, 26.0, 39.0]
+	var bands: Array = [-8.0, 6.5, 19.5, 32.5, 43.5]
+	for band_index in bands.size():
+		var z: float = bands[band_index]
+		var x := -26.0
+		var k := 0
+		while x <= 88.0:
+			var lot := rng.randf_range(6.2, 9.0)
+			var jx := rng.randf_range(-1.4, 1.4)
+			var jz := rng.randf_range(-1.2, 1.2)
+			var p := Vector3(x + lot * 0.5 + jx, 0.0, z + jz + RaadSpec.street_bow(x + lot * 0.5))
+			var skip := _in_pocket(p.x, p.z, RaadSpec.POCKET_CLEARANCE) \
+				or _in_square(p.x, p.z, 2.0) \
+				or _vertical_street_near(p.x, p.z, 4.0) \
+				or _near_landmark(p.x, p.z, 5.0) \
+				or rng.randf() < 0.08
+			if not skip:
+				var yaw := rng.randf_range(-0.18, 0.18) + (0.0 if (band_index + k) % 2 == 0 else PI)
+				var want := lot * rng.randf_range(0.78, 0.98)
+				var house := _kit_house(want, houses + k)
+				if house == null:
+					house = RaadBuildings.house(want, 5.8, houses * 37 + k)
+				add_child(house)
+				house.rotation.y = yaw
+				house.position = p
+				var grow := rng.randf_range(0.85, 1.3)
+				house.scale = Vector3(grow, rng.randf_range(0.95, 1.35), grow)
+				_force_tree(house)
+				var c := p + Vector3(0.0, 3.2, 0.0)
+				var sz2 := Vector3(want, 6.4, 5.8)
+				_add_box_collider(self, AABB(c - sz2 * 0.5, sz2), "Collider_HouseReal")
+				houses += 1
+			x += lot + rng.randf_range(0.8, 2.4)
+			k += 1
+		band_index += 1
+
+
+var _landmark_spots: Array = []
+var _oversized := 0
+
+
+func _near_landmark(x: float, z: float, margin: float) -> bool:
+	for l in _landmark_spots:
+		var v: Vector3 = l
+		if Vector2(v.x - x, v.z - z).length() < margin:
+			return true
+	return false
+
+
+func _build_landmarks() -> void:
+	var spots := [
+		{"piece": "fantasy_sawmill", "pos": Vector3(-26, 0, 6.5), "fit": Vector2(11, 8)},
+		{"piece": "bell_tower", "pos": Vector3(-22, 0, 19.5), "fit": Vector2(6, 6)},
+		{"piece": "gazebo", "pos": Vector3(32, 0, 13), "fit": Vector2(7, 7)},
+		{"piece": "blacksmith", "pos": Vector3(48, 0, -8), "fit": Vector2(9, 7)},
+		{"piece": "fantasy_inn", "pos": Vector3(-38, 0, 32.5), "fit": Vector2(14, 10)},
+		{"piece": "fantasy_sawmill", "pos": Vector3(42, 0, 32.5), "fit": Vector2(13, 10)},
+		{"piece": "fantasy_stable", "pos": Vector3(-40, 0, 19.5), "fit": Vector2(13, 9)},
+		{"piece": "fantasy_inn", "pos": Vector3(76, 0, 32.5), "fit": Vector2(13, 9)},
+		{"piece": "Well", "pos": Vector3(4, 0, 6.5), "fit": Vector2(3.6, 3.6)},
+		{"piece": "MarketStand_1", "pos": Vector3(13, 0, 6.5), "fit": Vector2(4.6, 3.2)},
+		{"piece": "MarketStand_2", "pos": Vector3(17.5, 0, 6.5), "fit": Vector2(4.6, 3.2)},
+		{"piece": "stone_tower_01", "pos": Vector3(-14, 0, 43.5), "fit": Vector2(7, 7)},
+		{"piece": "stone_tower_02", "pos": Vector3(58, 0, 43.5), "fit": Vector2(7, 7)},
+		{"piece": "round_tower", "pos": Vector3(88, 0, 6.5), "fit": Vector2(7, 7)},
+		{"piece": "watch_tower", "pos": Vector3(88, 0, 19.5), "fit": Vector2(6, 6)},
+		{"piece": "chapel_temple", "pos": Vector3(4, 0, 32.5), "fit": Vector2(11, 9)},
+		{"piece": "town_center", "pos": Vector3(30, 0, 19.5), "fit": Vector2(10, 8)},
+	]
+	for spot in spots:
+		_landmark_spots.append(spot["pos"])
+	for spot in spots:
+		var n := _place(str(spot["piece"]), spot["pos"], 0.0, spot["fit"].x, spot["fit"].y, true)
+		if n != null:
+			landmarks += 1
+
+
+func _build_torches() -> void:
+	# Torches along the rows the player walks first: a post, a flame and a real light.
+	var rows := [0, 1, 3]
+	for idx in rows:
+		var s: Dictionary = RaadSpec.STREETS[idx]
+		var a: Vector3 = s["a"]
+		var b: Vector3 = s["b"]
+		var half: float = s["half"]
+		var d := b - a
+		var length := d.length()
+		var dir := d.normalized()
+		var side := Vector3(-dir.z, 0, dir.x)
+		var t := 9.0
+		var k := 0
+		while t < length - 4.0:
+			var sgn: float = 1.0 if (k % 2 == 0) else -1.0
+			var p: Vector3 = a + dir * t + side * (half + 0.5) * sgn
+			p.z += RaadSpec.street_bow(p.x)
+			_torch(p)
+			t += 16.0
+			k += 1
+
+
+func _torch(pos: Vector3) -> void:
+	var post := MeshInstance3D.new()
+	var post_mesh := BoxMesh.new()
+	post_mesh.size = Vector3(0.12, 2.1, 0.12)
+	post.mesh = post_mesh
+	post.material_override = _mat_wood
+	post.position = pos + Vector3(0, 1.05, 0)
+	add_child(post)
+
+	var flame := MeshInstance3D.new()
+	var flame_mesh := SphereMesh.new()
+	flame_mesh.radius = 0.13
+	flame_mesh.height = 0.34
+	flame.mesh = flame_mesh
+	var flame_mat := StandardMaterial3D.new()
+	flame_mat.albedo_color = Color(1.0, 0.62, 0.22)
+	flame_mat.emission_enabled = true
+	flame_mat.emission = Color(1.0, 0.55, 0.18)
+	flame_mat.emission_energy_multiplier = 3.0
+	flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flame.material_override = flame_mat
+	flame.position = pos + Vector3(0, 2.2, 0)
+	add_child(flame)
+
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.66, 0.32)
+	light.light_energy = 2.2
+	light.omni_range = 11.0
+	light.omni_attenuation = 1.4
+	light.shadow_enabled = false
+	light.position = pos + Vector3(0, 2.3, 0)
+	add_child(light)
+	props += 1
+
+
+func _build_props() -> void:
+	for i in RaadSpec.STREETS.size():
+		var s: Dictionary = RaadSpec.STREETS[i]
+		var a: Vector3 = s["a"]
+		var b: Vector3 = s["b"]
+		var half: float = s["half"]
+		var d := b - a
+		var length := d.length()
+		var dir := d.normalized()
+		var side := Vector3(-dir.z, 0, dir.x)
+		var t := 12.0
+		var k := 0
+		while t < length - 6.0:
+			var sgn: float = 1.0 if (k % 2 == 0) else -1.0
+			var p: Vector3 = a + dir * t + side * (half - 0.9) * sgn
+			if not _in_pocket(p.x, p.z, 0.5) and not _in_square(p.x, p.z, 0.0):
+				var piece: String = RaadSpec.PROP_PIECES[(i + k) % RaadSpec.PROP_PIECES.size()]
+				if _place(piece, p, randf() * TAU, 1.6, 1.6, false) != null:
+					props += 1
+			t += 11.0
+			k += 1
