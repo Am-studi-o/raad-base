@@ -16,7 +16,7 @@ func _ready() -> void:
 	key_light = SpotLight3D.new()
 	key_light.name = "HeroKey"
 	key_light.light_energy = 2.1
-	key_light.light_color = Color(1.0, 0.96, 0.9)
+	key_light.light_color = Color(0.90, 0.94, 1.0)
 	key_light.spot_angle = 42.0
 	key_light.spot_range = 9.0
 	key_light.spot_angle_attenuation = 1.2

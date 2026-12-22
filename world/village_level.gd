@@ -142,8 +142,11 @@ func _lighting() -> void:
 	sky.sky_material = mat
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.30, 0.32, 0.36)
-	env.ambient_light_energy = 0.44
+	## Cold ambient on purpose: with the torch lights gone the level read as a warm studio lamp. A
+	## cold 6500K ambient puts the stone back on the cold side of the frame, so the fire cards and
+	## the hero's key stay the only warm thing in it. Costs nothing: ambient is not a light pass.
+	env.ambient_light_color = Color(0.55, 0.68, 1.0)
+	env.ambient_light_energy = 0.34
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 0.86
 	env.adjustment_enabled = true
