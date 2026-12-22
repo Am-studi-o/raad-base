@@ -253,6 +253,10 @@ func _fort_place(piece: Node3D, pos: Vector3, yaw: float, target_len: float) -> 
 	if piece == null:
 		return
 	var node := piece.duplicate() as Node3D
+	# the fort kit ships surfaces with no material: give them one before the node reaches the
+	# renderer, because the error is logged at instance creation and cannot be undone afterwards
+	fill_blank_materials(node)
+	_cool_stone(node)
 	add_child(node)
 	node.rotation.y = yaw
 	var b := _measure(node)
@@ -355,6 +359,7 @@ func _kit_house(width: float, seed_value: int) -> Node3D:
 	root.name = "House"
 	root.set_meta("kit_house", true)
 	var piece := packed.instantiate() as Node3D
+	fill_blank_materials(piece)
 	if path.contains("/village_kit/"):
 		piece.rotation.x = -PI * 0.5
 	root.add_child(piece)
@@ -491,17 +496,49 @@ func _mesh_instances(root: Node) -> Array:
 	return found
 
 
+## A kit mesh can carry a surface with no material at all. The moment that instance reaches the
+## renderer it logs one error per surface, once per run, and nothing later takes it back, so the
+## fallback has to be in place before the node is added to the tree.
+static func fill_blank_materials(root: Node) -> int:
+	var filled := 0
+	var stack: Array = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var cur: Material = mi.get_surface_override_material(i)
+			if cur == null:
+				cur = mi.mesh.surface_get_material(i)
+			if cur != null and cur.get_rid().is_valid():
+				continue
+			if cur != null:
+				print("[BLANK] invalid material RID on %s surface %d (%s)" % [String(mi.name), i, cur.get_class()])
+			var m := StandardMaterial3D.new()
+			m.albedo_color = Color(0.33, 0.31, 0.28)
+			m.roughness = 0.95
+			mi.set_surface_override_material(i, m)
+			filled += 1
+	return filled
+
+
 func _place(name: String, pos: Vector3, yaw: float, fit_x: float, fit_z: float, with_collider: bool) -> Node3D:
 	var node := _piece(name)
 	if node == null:
 		return null
-	add_child(node)
 	node.rotation.y = yaw
+	fill_blank_materials(node)
+	# dress it before it enters the tree: a surface with no material that reaches the renderer is a
+	# console error per surface, once per run, and the dressing pass cannot take it back
 	if CLOTH.has(name):
 		_matte_cloth(node)
 	else:
 		_dress_pbr(node)
 		_cool_stone(node)
+	add_child(node)
 	var bounds := _local_box(node)
 	if bounds.size.x < 0.001 or bounds.size.z < 0.001:
 		node.queue_free()
@@ -555,6 +592,18 @@ const PBR := {
 	"Wood_Side": ["dark_planks", 2.2],
 	"Beige": ["plastered_wall_02", 2.4],
 	"RoofTiles": ["clay_roof_tiles", 3.4],
+	# the other kit models use their own names: without these the houses that fill the frame kept
+	# the cartoon cream and salmon, and only the models with Stone/Wood/RoofTiles got the pass
+	"RoofTiles_Red": ["clay_roof_tiles", 3.4],
+	"DarkRed": ["clay_roof_tiles", 3.4],
+	"Plaster": ["plastered_wall_02", 2.4],
+	"Walls": ["plastered_wall_02", 2.4],
+	"LightYellow": ["plastered_wall_02", 2.4],
+	"White": ["plastered_wall_02", 2.4],
+	"Grey": ["stone_wall_04", 2.6],
+	"DarkGrey": ["stone_wall_04", 2.6],
+	"BrickRed": ["stone_wall_04", 2.6],
+	"Brown": ["medieval_wood", 2.0],
 }
 ## The pack's measured per-set parameters: tile_scale is 1 / metres per tile, straight from
 ## manifest.csv, and the two roof tints are the night values the pack ships.
@@ -890,9 +939,6 @@ func _torch(pos: Vector3) -> void:
 
 	# the head is the ported fire system: moving flame, smoke, sparks and a flickering light. The old
 	# glowing ball read as a lantern bulb, not as fire.
-	if OS.get_environment("RAAD_NOFIRE") != "":
-		props += 1
-		return
 	var fire := RaadFire.spawn(self, pos + Vector3(0, 2.02, 0), 0.95)
 	fire.name = "TorchFire"
 	props += 1

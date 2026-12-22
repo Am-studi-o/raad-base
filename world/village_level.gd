@@ -167,7 +167,7 @@ func _shadow_budget() -> void:
 ##    reads as paper litter on the ground. Those get pulled down to a night value.
 ## 2. Every tree gets a rim, near or far, so the ones beyond the light do not read as black holes.
 func _fix_materials() -> void:
-	var stack: Array = [village]
+	var stack: Array = [self]
 	var pale := 0
 	var trees := 0
 	var blank := 0
@@ -177,6 +177,8 @@ func _fix_materials() -> void:
 			stack.append(c)
 		var mi := n as MeshInstance3D
 		if mi == null or mi.mesh == null:
+			continue
+		if n.is_queued_for_deletion():
 			continue
 		var nm := String(n.name).to_lower()
 		if nm.contains("flame") or nm.contains("fire") or nm.contains("glow") or nm.contains("torch") or nm.contains("lantern"):
