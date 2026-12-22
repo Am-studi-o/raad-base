@@ -247,7 +247,10 @@ func _box_rampart(min_x: float, max_x: float, min_z: float, max_z: float) -> voi
 	_wall(Vector3((min_x + max_x) * 0.5, h * 0.5, min_z), Vector3(max_x - min_x, h, t), "RampartSouth")
 	_wall(Vector3((min_x + max_x) * 0.5, h * 0.5, max_z), Vector3(max_x - min_x, h, t), "RampartNorth")
 	_wall(Vector3(max_x, h * 0.5, (min_z + max_z) * 0.5), Vector3(t, h, max_z - min_z), "RampartEast")
-	_wall(Vector3(min_x, h * 0.5, (min_z - 3.0) * 0.5), Vector3(t, h, absf(min_z - 3.0)), "RampartWestA")
+	## The west side leaves the main street a six-metre gap, z -3..3. This segment used to be sized
+	## absf(min_z - 3.0) instead of absf(min_z) - 3.0, so it ran from -19 to 0 instead of -16 to -3:
+	## three metres of wall stood inside the gate opening and read as a flat panel floating in it.
+	_wall(Vector3(min_x, h * 0.5, (min_z - 3.0) * 0.5), Vector3(t, h, absf(min_z) - 3.0), "RampartWestA")
 	_wall(Vector3(min_x, h * 0.5, (max_z + 3.0) * 0.5), Vector3(t, h, absf(max_z - 3.0)), "RampartWestB")
 
 
