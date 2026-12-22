@@ -302,7 +302,7 @@ func _lighting() -> void:
 	var sky := Sky.new()
 	var mat := ProceduralSkyMaterial.new()
 	mat.sky_top_color = Color(0.012, 0.016, 0.030)
-	mat.sky_horizon_color = Color(0.040, 0.048, 0.072)
+	mat.sky_horizon_color = Color(0.058, 0.068, 0.098)
 	mat.ground_bottom_color = Color(0.006, 0.007, 0.010)
 	mat.ground_horizon_color = Color(0.026, 0.030, 0.042)
 	mat.sun_angle_max = 0.0
@@ -334,7 +334,7 @@ func _lighting() -> void:
 	## rooftops and the frame goes flat again.
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = Color(0.085, 0.100, 0.140)
+	env.fog_light_color = Color(0.115, 0.132, 0.175)
 	env.fog_sky_affect = 0.0
 	env.fog_depth_begin = 15.0
 	env.fog_depth_end = 105.0
