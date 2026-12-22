@@ -571,7 +571,7 @@ func _hide_hud() -> void:
 			for c in tc.get_children():
 				if c is CanvasItem:
 					(c as CanvasItem).visible = false
-	get_tree().call_group("enemy", "mute_bar")
+	get_tree().call_group("targets", "mute_bar")
 
 func _show_death_screen() -> void:
 	var host := get_tree().current_scene

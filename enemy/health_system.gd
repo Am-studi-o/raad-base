@@ -162,6 +162,11 @@ func _place_bar() -> void:
 			return
 	var screenspace := cam.unproject_position(world)
 	var vp := get_viewport().get_visible_rect().size
+	## An enemy off the side of the frame has no bar: clamping it to the edge drew half a stripe
+	## with nothing under it, which reads as a glitch rather than as a warning.
+	if screenspace.x < 0.0 or screenspace.x > vp.x:
+		health_bar_control.hide()
+		return
 	## The right-hand column is the touch buttons: it starts at about 79% of the width (308 px of
 	## 390), and the bar must stop 12 px short of it, plus its own half width. The top strip is the
 	## hero's own bar, so a bar that would land on it is not drawn at all.
