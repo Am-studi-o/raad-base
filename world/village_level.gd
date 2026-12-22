@@ -318,7 +318,9 @@ func _lighting() -> void:
 	## the only bright thing in the street).
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.24, 0.31, 0.48)
-	env.ambient_light_energy = 0.10
+	## 0.10 put half the frame at 23/255 - a black screen on a phone in daylight. 0.24 keeps the
+	## night cold and the stone unlit, but leaves the frame readable.
+	env.ambient_light_energy = 0.24
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.05
 	env.adjustment_enabled = true
@@ -336,7 +338,7 @@ func _lighting() -> void:
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_light_color = Color(0.085, 0.100, 0.140)
 	env.fog_sky_affect = 0.0
-	env.fog_depth_begin = 9.0
+	env.fog_depth_begin = 15.0
 	env.fog_depth_end = 105.0
 	env.fog_depth_curve = 1.7
 	env.fog_density = 0.0060
