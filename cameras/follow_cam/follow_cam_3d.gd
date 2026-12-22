@@ -51,7 +51,8 @@ func _apply_framing() -> void:
 		spring_length = 1.15
 		vertical_offset = 1.7
 		if camera_3d:
-			camera_3d.fov = 80.0
+			## 72 keeps the hero around 40% of the frame without pushing the arm closer.
+			camera_3d.fov = 72.0
 	print("[CAM] vp=%s aspect=%.2f spring=%.2f hit=%.2f h_off=%.2f v_off=%.2f fov=%.1f" % [str(vp_size), aspect, spring_length, get_hit_length(), camera_3d.h_offset if camera_3d else -1.0, vertical_offset, camera_3d.fov if camera_3d else -1.0])
 
 func _ready():
