@@ -317,10 +317,10 @@ func _lighting() -> void:
 	env.glow_enabled = true
 	env.glow_intensity = 0.15
 	env.glow_bloom = 0.02
-	env.fog_enabled = true
-	## The fog is the sky's own horizon colour: anything the player sees past the walls fades into
-	## the sky instead of ending in a flat void.
-	env.fog_light_color = mat.sky_horizon_color
+	## No fog. Colouring the fog to the sky turned the far half of the frame into flat sky-blue
+	## whenever the player looked across the village, which reads as the world missing rather than
+	## as distance. The far edge is handled by keeping the lens inside the walls instead.
+	env.fog_enabled = false
 	env.fog_density = 0.0040
 	var we := WorldEnvironment.new()
 	we.name = "WorldEnvironment"
@@ -369,6 +369,12 @@ func _spawn_player() -> void:
 	## blocked 4.80-8.30, free again from 8.80.
 	player.global_position = Vector3(start.x, start.y + 0.3, start.z + RaadSpec.street_bow(start.x) + 0.5)
 	player.rotation.y = -PI * 0.5
+	## The camera opens looking down the street, the way the hero faces. Left at its scene rotation
+	## the arm looked across the street at a house five metres away, so the first thing a player did
+	## was walk into a wall.
+	var arm := player.find_child("FollowCam", true, false)
+	if arm is Node3D:
+		(arm as Node3D).rotation.y = -PI * 0.5
 	if OS.get_environment("RAAD_SPAWNPROBE") != "":
 		_spawn_probe(start)
 
@@ -382,8 +388,8 @@ func _spawn_probe(start: Vector3) -> void:
 	var shape := CapsuleShape3D.new()
 	shape.radius = 0.4
 	shape.height = 1.7
-	for i in 17:
-		var z: float = start.z + RaadSpec.street_bow(start.x) + float(i) * 0.5
+	for i in 22:
+		var z: float = start.z + RaadSpec.street_bow(start.x) + 0.5 - float(i) * 0.5
 		var q := PhysicsShapeQueryParameters3D.new()
 		q.shape = shape
 		q.transform = Transform3D(Basis(), Vector3(start.x, start.y + 0.95, z))
