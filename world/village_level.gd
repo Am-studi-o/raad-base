@@ -56,6 +56,14 @@ func _ready() -> void:
 		return
 	get_tree().create_timer(4.0).timeout.connect(func(): _perf_report())
 	if OS.has_feature("web"):
+		var state_timer := Timer.new()
+		state_timer.name = "StateProbe"
+		state_timer.wait_time = 0.5
+		state_timer.autostart = true
+		state_timer.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(state_timer)
+		state_timer.timeout.connect(_publish_state)
+	if OS.has_feature("web"):
 		var q := String(JavaScriptBridge.eval("window.location.search", true))
 		_front_cam = q.contains("cam=front")
 		if q.contains("pause=1"):
@@ -93,6 +101,21 @@ func _ready() -> void:
 	_shot_mode()
 	if OS.get_environment("RAAD_PERF") != "":
 		_perf_probe()
+
+
+## A tiny, always-on state line for outside measurement: the hero's health and position and how many
+## enemies are in the level, readable as window.__RAAD without any query flag.
+func _publish_state() -> void:
+	var hp := -1
+	var pos := Vector3.ZERO
+	if player != null and is_instance_valid(player):
+		pos = player.global_position
+		var hs = player.get("health_system")
+		if hs != null:
+			hp = int(hs.get("current_health"))
+	var enemies := get_tree().get_nodes_in_group("enemy").size()
+	var st := {"hp": hp, "x": snappedf(pos.x, 0.01), "y": snappedf(pos.y, 0.01), "z": snappedf(pos.z, 0.01), "enemies": enemies}
+	JavaScriptBridge.eval("window.__RAAD=%s" % JSON.stringify(st), true)
 
 
 ## The page's query string, or "" outside the web export.
@@ -654,7 +677,7 @@ func _spawn_enemies() -> void:
 	group.add_child(front)
 	var fwd: Vector3 = -player.global_transform.basis.z
 	fwd.y = 0.0
-	var spot: Vector3 = player.global_position + fwd.normalized() * 8.0
+	var spot: Vector3 = player.global_position + fwd.normalized() * 15.0
 	spot.y = 0.05
 	front.global_position = spot
 	front.rotation.y = player.rotation.y + PI
@@ -693,7 +716,7 @@ func _refine_front_enemy(e: Node3D) -> void:
 	axis = axis.normalized()
 	var side := Vector3(-axis.z, 0.0, axis.x)
 	var origin: Vector3 = cam.global_position
-	var distances: Array[float] = [8.0, 7.0, 9.0]
+	var distances: Array[float] = [15.0, 16.0, 14.0]
 	## Sideways first: straight down the axis puts the enemy behind the hero, and the hero fills the
 	## middle of a portrait frame.
 	var offsets: Array[float] = [1.4, -1.4, 0.8, -0.8, 0.0]

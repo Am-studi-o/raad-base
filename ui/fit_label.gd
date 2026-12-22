@@ -22,5 +22,12 @@ func _fit() -> void:
 		ls.font = ThemeDB.fallback_font
 	elif f is FontFile and (f as FontFile).data.is_empty():
 		ls.font = ThemeDB.fallback_font
+	## Pale blue on black was barely readable; a warm near-white with a dark outline reads at a
+	## glance, which is the whole job of this label.
+	ls.font_color = Color(1.0, 0.94, 0.82)
+	ls.outline_size = 8
+	ls.outline_color = Color(0.04, 0.03, 0.02, 1.0)
+	ls.shadow_size = 4
+	ls.shadow_color = Color(0.0, 0.0, 0.0, 0.85)
 	ls.font_size = px
 	label_settings = ls

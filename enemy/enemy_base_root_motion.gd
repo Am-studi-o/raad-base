@@ -70,6 +70,7 @@ var anim_length : float = 0.5
 
 var _player : Node3D
 var _light_rig = null
+var _bar_muted := false
 ## Milliseconds since this enemy spawned; see _tick_idle().
 var _spawn_ms := 0
 const SPAWN_GRACE_MS := 6000
@@ -336,8 +337,20 @@ func _set_state(new_state: int) -> void:
 	state_changed.emit(new_state)
 
 
+## Called on every enemy when the hero dies: no bar belongs on the death screen.
+func mute_bar() -> void:
+	_bar_muted = true
+	if health_system != null:
+		health_system.set_bar_visible(false)
+	if _light_rig != null:
+		_light_rig.set_enabled(false)
+
+
 func _update_bar(distance: float) -> void:
 	if health_system == null:
+		return
+	if _bar_muted:
+		health_system.set_bar_visible(false)
 		return
 	## One bar and one key light for the whole fight: both go to the enemy closest to the hero.
 	var claimed := health_system.claim_bar(distance)

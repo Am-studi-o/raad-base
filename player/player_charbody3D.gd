@@ -551,7 +551,27 @@ func death():
 	is_dead = true
 	velocity = Vector3.ZERO
 	death_started.emit()
+	_hide_hud()
 	_show_death_screen()
+
+
+## Death is its own screen. The health bar, the touch controls and an enemy bar sitting on top of
+## the words turn "GAME OVER" into a mess, so everything else goes away until the scene reloads.
+func _hide_hud() -> void:
+	var gui := get_node_or_null("GUI") as CanvasLayer
+	if gui != null:
+		gui.visible = false
+	var tc := get_node_or_null("/root/TouchControls")
+	if tc != null:
+		if tc is CanvasLayer:
+			(tc as CanvasLayer).visible = false
+		elif tc is Control:
+			(tc as Control).visible = false
+		else:
+			for c in tc.get_children():
+				if c is CanvasItem:
+					(c as CanvasItem).visible = false
+	get_tree().call_group("enemy", "mute_bar")
 
 func _show_death_screen() -> void:
 	var host := get_tree().current_scene
