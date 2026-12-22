@@ -1,7 +1,30 @@
-// A page that has been open a while can be older than the deployed build: Pages serves index.html
-// with max-age=600. This asks version.json (cache: no-store) which commit is live, compares it with
-// the commit the page was built from, and offers a reload when they differ.
+// Two jobs, both about the ten-minute max-age Pages puts on index.html.
+//
+// 1. Boot guard. A stale index.html asks the loader for the previous build's pack name, that pack is
+//    gone, and the page dies with "Failed loading file" before anything is drawn - a working build
+//    that looks broken. So before the engine starts, ask version.json which commit is live and, when
+//    it differs from the commit this page was built from, reload on ?v=<commit>. That URL is a
+//    different document, so Pages hands back the current index.html and page and pack always match.
+// 2. Banner. A page that was already open when a new build landed is not reloaded under the player;
+//    it gets a tap-to-reload bar instead.
 (function () {
+  var mine = (window.__COMMIT || '').slice(0, 7);
+  var asked = /[?&]v=([^&]+)/.exec(location.search);
+
+  // Boot guard: synchronous, so it finishes before the loader starts the engine.
+  try {
+    if (mine && !(asked && asked[1] === mine)) {
+      var xhr = new XMLHttpRequest();
+      xhr.open('GET', 'version.json?t=' + Date.now(), false);
+      xhr.send(null);
+      var live = (JSON.parse(xhr.responseText).commit || '').slice(0, 7);
+      if (live && live !== mine) {
+        location.replace(location.pathname + '?v=' + live + (location.hash || ''));
+        return;
+      }
+    }
+  } catch (e) {}
+
   var bar = null;
   function show(commit) {
     if (bar) return;
@@ -15,9 +38,9 @@
     fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (j) {
-        var mine = (window.__COMMIT || '').slice(0, 7);
+        var cur = (window.__COMMIT || '').slice(0, 7);
         var theirs = (j.commit || '').slice(0, 7);
-        if (mine && theirs && mine !== theirs) show(theirs);
+        if (cur && theirs && cur !== theirs) show(theirs);
       })
       .catch(function () {});
   }
