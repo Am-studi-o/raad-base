@@ -201,3 +201,11 @@ change_item={
 renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
+
+[importer_defaults]
+
+texture={
+"compress/lossy_quality": 0.75,
+"compress/mode": 1,
+"process/size_limit": 512
+}
