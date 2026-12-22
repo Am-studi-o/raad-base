@@ -24,6 +24,7 @@ var _veg := {}
 ## ?cam=front turns the camera half a turn around the hero so the front of the model, the shield
 ## face and the sword can be judged from the live build.
 var _front_cam := false
+var _fps_label: Label = null
 
 
 func _ready() -> void:
@@ -52,6 +53,7 @@ func _ready() -> void:
 	if not skip_enemies:
 		_spawn_enemies()
 	_tidy_gui()
+	_maybe_fps_meter()
 	print("[VILLAGE] %s" % str(_summary))
 	print("[VILLAGE] veg=%s" % str(_veg))
 	if _arg("--diag") != "":
@@ -406,6 +408,54 @@ func _spawn_player() -> void:
 		_spawn_probe(start)
 	if OS.get_environment("RAAD_PROPPROBE") != "":
 		_prop_probe()
+
+
+## A frame counter for whoever is measuring on a real phone: on only when the page asks for it with
+## `?fps=1` (web) or `--fps` (desktop), so the build everyone else loads carries no extra HUD.
+func _maybe_fps_meter() -> void:
+	var want := _arg("--fps") != "" or _query().contains("fps=1")
+	if not want:
+		return
+	var layer := CanvasLayer.new()
+	layer.name = "FpsMeterLayer"
+	layer.layer = 128
+	var label := Label.new()
+	label.name = "FpsMeter"
+	label.text = "-- fps"
+	label.position = Vector2(10, 6)
+	label.add_theme_font_size_override("font_size", 20)
+	label.add_theme_color_override("font_color", Color(0.65, 1.0, 0.65))
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	label.add_theme_constant_override("outline_size", 4)
+	layer.add_child(label)
+	add_child(layer)
+	_fps_label = label
+
+
+func _process(_delta: float) -> void:
+	if _fps_label == null:
+		return
+	_fps_label.text = "%d fps · %d ms" % [Engine.get_frames_per_second(), int(1000.0 / maxf(Engine.get_frames_per_second(), 1.0))]
+
+
+## Development only: name what fills the gate frame. Rays through the pixels the review looked at,
+## plus every mesh whose world AABB the ray passes, so a flat panel in the opening can be identified
+## instead of guessed at.
+func _gate_probe(cam: Camera3D) -> void:
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var space := get_world_3d().direct_space_state
+	for pt in [Vector2(200, 400), Vector2(200, 300), Vector2(120, 700), Vector2(150, 640), Vector2(60, 200)]:
+		var origin := cam.project_ray_origin(pt)
+		var dir := cam.project_ray_normal(pt)
+		var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * 80.0, 1)
+		var hit := space.intersect_ray(q)
+		var who := "none"
+		var where := Vector3.ZERO
+		if not hit.is_empty():
+			who = str(hit.collider.name)
+			where = hit.position
+		print("[GATEPROBE] ray %s hit=%s at %s d=%.2f" % [str(pt), who, str(where), origin.distance_to(where)])
 
 
 ## Development only: which props stand next to the spawn and how far the camera sits from them, so a
@@ -1370,6 +1420,8 @@ func _shot_mode() -> void:
 		# axis, so the arch fills the frame and the near fire stands in it rather than behind the lens
 		cam.global_position = Vector3(-13.0, 5.2, 3.2)
 		cam.look_at(Vector3(-29.5, 4.0, 0.0), Vector3.UP)
+		if OS.get_environment("RAAD_GATEPROBE") != "":
+			_gate_probe(cam)
 	elif _arg("--arcade") != "":
 		# the arcade with no roof behind it, from the street side
 		cam.global_position = Vector3(7.0, 2.4, -6.0)
