@@ -320,7 +320,6 @@ func _on_target_cleared():
 
 func attack():
 	trigger_event("attack_started")
-	_play_attack_clip()
 	
 func attack_strong():
 	if busy or dodging:
