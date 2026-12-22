@@ -14,5 +14,13 @@ func _fit() -> void:
 	var vp := get_viewport().get_visible_rect().size
 	var px := int(clampf(vp.x / width_divisor, float(min_size), float(max_size)))
 	var ls: LabelSettings = label_settings.duplicate() as LabelSettings if label_settings != null else LabelSettings.new()
+	## The scene's LabelSettings points at a FontFile sub-resource that carries cache settings but no
+	## font data, so every glyph fell back to an empty box: "GAME OVER" rendered as a row of hollow
+	## rectangles over the health bar. A font with no bytes is not a font; use the engine's own.
+	var f: Font = ls.font
+	if f == null:
+		ls.font = ThemeDB.fallback_font
+	elif f is FontFile and (f as FontFile).data.is_empty():
+		ls.font = ThemeDB.fallback_font
 	ls.font_size = px
 	label_settings = ls
