@@ -42,6 +42,9 @@ var _cam_log_frames := 0
 ## is what produced "NotAllowedError: A user gesture is required to request Pointer Lock".
 ## The web build looks with the touch overlay / mouse motion and never asks for it.
 var _capture_on_click := false
+## False until the camera has been placed at its final height once; see _follow_target().
+var _settled := false
+var _settle_frames := 0
 
 
 ## PORTRAIT: on a phone-shaped viewport the arm is shorter than the hero is tall and the frame
@@ -137,11 +140,18 @@ func _follow_target(new_target):
 	if new_target:
 		var target_position = new_target.global_position
 		target_position.y += vertical_offset
-		## Snap horizontally so the camera never flies in from its scene position
-		## during the first second after a spawn; keep a little smoothing on Y.
-		global_position.x = target_position.x
-		global_position.z = target_position.z
-		global_position.y = lerp(global_position.y, target_position.y, .2)
+		## Snap on every axis until the camera has settled once. Easing Y in from the spawn height
+		## meant the first frame a player saw depended on how many frames had run: two loads of the
+		## same build gave two different framings, which makes any A/B comparison by pixel worthless.
+		if not _settled:
+			global_position = target_position
+			_settle_frames += 1
+			if _settle_frames >= 2:
+				_settled = true
+		else:
+			global_position.x = target_position.x
+			global_position.z = target_position.z
+			global_position.y = lerp(global_position.y, target_position.y, .2)
 		## The shoulder offset is a lateral shift in metres: at 0.6 m of arm it swings
 		## the hero right out of a phone frame, so scale it with the usable arm length.
 		if camera_3d:
