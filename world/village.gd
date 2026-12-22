@@ -177,10 +177,10 @@ func _build_square() -> void:
 func _build_rampart() -> void:
 	# Poly Haven "modular_fort_01" (CC0) for the wall, the towers and the gate, on the same perimeter
 	# the box rampart used: x -32..100, z -16..48, gate on the main street at x = -32.
-	var min_x := -32.0
-	var max_x := 100.0
-	var min_z := -16.0
-	var max_z := 48.0
+	var min_x := RaadSpec.MAP_MIN.x
+	var max_x := RaadSpec.MAP_MAX.x
+	var min_z := RaadSpec.MAP_MIN.y
+	var max_z := RaadSpec.MAP_MAX.y
 	var packed := load("res://assets/fantasy/stone_wall_towers.glb") as PackedScene
 	if packed == null:
 		push_warning("fort kit missing, falling back to box rampart")

@@ -127,6 +127,8 @@ func exclude_body(rid: RID) -> void:
 ## The floor the arm may not go under. A corner can still pull the ray in to nothing, and a camera
 ## sitting inside masonry is worse than one clipping a little: keep a body's length of arm.
 @export var min_arm_length : float = 2.5
+## How far inside the village walls the lens is allowed to sit.
+@export var map_margin : float = 1.5
 
 
 ## The arm places its own child inside its internal process. Anything written afterwards in the same
@@ -150,6 +152,13 @@ func _place_camera() -> void:
 				length = from.distance_to(hit.position) - margin
 	_arm_length = clampf(length, min_arm_length, spring_length)
 	camera_3d.position = Vector3(0.0, 0.0, _arm_length)
+	## The arm length alone cannot keep the camera inside the world: at the village wall the hero
+	## stands a metre from the edge and any arm at all puts the lens outside, where there is no
+	## geometry and the screen becomes a flat void. Clamp the lens itself, a margin inside the wall.
+	var wp: Vector3 = camera_3d.global_position
+	wp.x = clampf(wp.x, RaadSpec.MAP_MIN.x + map_margin, RaadSpec.MAP_MAX.x - map_margin)
+	wp.z = clampf(wp.z, RaadSpec.MAP_MIN.y + map_margin, RaadSpec.MAP_MAX.y - map_margin)
+	camera_3d.global_position = wp
 	if _place_log < 2:
 		_place_log += 1
 		print("[CAM] place length=%.2f min=%.2f spring=%.2f z=%.2f" % [length, min_arm_length, spring_length, camera_3d.position.z])

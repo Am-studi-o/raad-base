@@ -75,6 +75,13 @@ const GROUND_CENTER := Vector3(40.0, 0.0, 20.0)
 # and the physics lifted him onto its roof
 const PLAYER_START := Vector3(14.0, 0.0, 1.0)
 
+# ---------------- the village footprint ----------------
+## The walls of the world, as (x, z). The camera may not leave them: outside the walls there is no
+## geometry at all, and a player who sees that void reads the game as broken. One source for both
+## the walls themselves and the camera clamp.
+const MAP_MIN := Vector2(-32.0, -16.0)
+const MAP_MAX := Vector2(100.0, 48.0)
+
 const STREETS := [
 	{"name": "Main street", "a": Vector3(-28, 0, 0), "b": Vector3(96, 0, 0), "half": 3.2, "kind": 0},
 	{"name": "Mill row", "a": Vector3(-28, 0, 13), "b": Vector3(96, 0, 13), "half": 2.4, "kind": 1},

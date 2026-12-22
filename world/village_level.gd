@@ -318,7 +318,9 @@ func _lighting() -> void:
 	env.glow_intensity = 0.15
 	env.glow_bloom = 0.02
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.10, 0.11, 0.15)
+	## The fog is the sky's own horizon colour: anything the player sees past the walls fades into
+	## the sky instead of ending in a flat void.
+	env.fog_light_color = mat.sky_horizon_color
 	env.fog_density = 0.0040
 	var we := WorldEnvironment.new()
 	we.name = "WorldEnvironment"
@@ -995,6 +997,11 @@ func _shot_mode() -> void:
 	## The frame the player actually opens: the game's own camera, untouched, after the level has
 	## settled. The only way to judge "is there an enemy in the first frame" without a browser.
 	if _arg("--play") != "":
+		## A debugging hook for the shots that need the hero somewhere else: --at=x,z.
+		if _arg("--at") != "":
+			var parts: PackedStringArray = _arg("--at").split(",")
+			if parts.size() == 2:
+				player.global_position = Vector3(float(parts[0]), player.global_position.y, float(parts[1]))
 		for i in 40:
 			await get_tree().process_frame
 		var pp := _arg("--shot")
