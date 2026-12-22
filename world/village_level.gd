@@ -125,7 +125,9 @@ func _spawn_player() -> void:
 	player.name = "Player"
 	add_child(player)
 	var start := RaadSpec.PLAYER_START
-	player.global_position = Vector3(start.x, start.y + 0.3, start.z + RaadSpec.street_bow(start.x))
+	## Two metres down the street from the market stand: spawned against it, the spring arm collides
+	## with the stand's collider and the camera ends up inside the hero's head.
+	player.global_position = Vector3(start.x, start.y + 0.3, start.z + RaadSpec.street_bow(start.x) + 2.0)
 	player.rotation.y = -PI * 0.5
 
 
