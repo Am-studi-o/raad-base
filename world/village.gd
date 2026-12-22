@@ -175,59 +175,10 @@ func _build_square() -> void:
 # ---------------------------------------------------------------- rampart
 
 func _build_rampart() -> void:
-	# Poly Haven "modular_fort_01" (CC0) for the wall, the towers and the gate, on the same perimeter
-	# the box rampart used: x -32..100, z -16..48, gate on the main street at x = -32.
-	var min_x := RaadSpec.MAP_MIN.x
-	var max_x := RaadSpec.MAP_MAX.x
-	var min_z := RaadSpec.MAP_MIN.y
-	var max_z := RaadSpec.MAP_MAX.y
-	var packed := load("res://assets/fantasy/stone_wall_towers.glb") as PackedScene
-	if packed == null:
-		push_warning("fort kit missing, falling back to box rampart")
-		_box_rampart(min_x, max_x, min_z, max_z)
-		return
-
-	# the fantasy wall ships as one scene, not named sub-pieces: tile the scene itself
-	var straight := packed.instantiate() as Node3D
-	var corner := packed.instantiate() as Node3D
-	var tower := packed.instantiate() as Node3D
-	var gate := packed.instantiate() as Node3D
-	if straight == null or corner == null:
-		push_warning("fort pieces missing, falling back to box rampart")
-		_box_rampart(min_x, max_x, min_z, max_z)
-		return
-
-	# south and north walls, 12 m segments
-	for z in [min_z, max_z]:
-		var x := min_x + 6.0
-		while x < max_x - 2.0:
-			_fort_place(straight, Vector3(x, 0, z), 0.0 if z == min_z else PI, 12.0)
-			x += 12.0
-	# east wall
-	var zz := min_z + 6.0
-	while zz < max_z - 2.0:
-		_fort_place(straight, Vector3(max_x, 0, zz), PI * 0.5, 12.0)
-		zz += 12.0
-	# west wall, leaving a gate gap at z = 0
-	zz = min_z + 6.0
-	while zz < max_z - 2.0:
-		if absf(zz) > 6.0:
-			_fort_place(straight, Vector3(min_x, 0, zz), -PI * 0.5, 12.0)
-		zz += 12.0
-	# corners
-	for cx in [min_x, max_x]:
-		for cz in [min_z, max_z]:
-			_fort_place(corner, Vector3(cx, 0, cz), 0.0, 12.0)
-	# towers at the corners and beside the gate
-	if tower != null:
-		for cx in [min_x, max_x]:
-			for cz in [min_z, max_z]:
-				_fort_place(tower, Vector3(cx, 0, cz), 0.0, 7.0)
-		_fort_place(tower, Vector3(min_x, 0, -7.0), 0.0, 7.0)
-		_fort_place(tower, Vector3(min_x, 0, 7.0), 0.0, 7.0)
-	# gate
-	if gate != null:
-		_fort_place(gate, Vector3(min_x, 0, 0), -PI * 0.5, 9.0)
+	## The fort kit (stone_wall_towers.glb) has no UVs on its meshes: every material tried on it came
+	## out as one flat colour, twice rejected. The wall is built from boxes instead, wearing the same
+	## world-triplanar stone the houses wear, so its albedo and grain are the houses' by construction.
+	_box_rampart(RaadSpec.MAP_MIN.x, RaadSpec.MAP_MAX.x, RaadSpec.MAP_MIN.y, RaadSpec.MAP_MAX.y)
 
 
 func _fort_piece(packed: PackedScene, name_part: String) -> Node3D:
@@ -304,7 +255,7 @@ func _wall(pos: Vector3, size: Vector3, node_name: String) -> void:
 	var box := BoxMesh.new()
 	box.size = size
 	mi.mesh = box
-	mi.material_override = RaadBuildings.pbr("old_stone_wall", Vector2(size.x * 0.4, size.y * 0.4))
+	mi.material_override = RaadBuildings.pbr_world("old_stone_wall")
 	mi.name = node_name
 	mi.position = pos
 	add_child(mi)

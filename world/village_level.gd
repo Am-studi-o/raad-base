@@ -380,7 +380,10 @@ func _spawn_player() -> void:
 	## was walk into a wall.
 	var arm := player.find_child("FollowCam", true, false)
 	if arm is Node3D:
-		(arm as Node3D).rotation.y = -PI * 0.5
+		## Slightly off the street axis and a touch down: dead down the street the first frame was
+		## half sky and one building block. This shows the street with houses on both sides.
+		(arm as Node3D).rotation.y = -PI * 0.5 - 0.5
+		(arm as Node3D).rotation.x = -0.10
 	if OS.get_environment("RAAD_SPAWNPROBE") != "":
 		_spawn_probe(start)
 
