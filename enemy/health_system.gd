@@ -61,6 +61,12 @@ func _physics_process(_delta: float) -> void:
 	if health_bar_control == null:
 		return
 	if _bar_mode == 1:
+		## A bar can outlive the body it belongs to: the Control keeps the last position it was
+		## given and draws a red stripe over a wall with nothing under it. A dead or freed host
+		## has no bar, whatever the mode says.
+		if hit_reporting_node == null or not is_instance_valid(hit_reporting_node) or current_health <= 0.0:
+			health_bar_control.hide()
+			return
 		_place_bar()
 		health_bar_control.show()
 	elif _bar_mode == -1:
@@ -132,6 +138,9 @@ func reset() -> void:
 
 func _place_bar() -> void:
 	if health_bar_control == null or hit_reporting_node == null:
+		return
+	if not is_instance_valid(hit_reporting_node) or current_health <= 0.0:
+		health_bar_control.hide()
 		return
 	var host := hit_reporting_node as Node3D
 	if host == null:

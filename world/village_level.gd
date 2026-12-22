@@ -363,10 +363,36 @@ func _spawn_player() -> void:
 	player.name = "Player"
 	add_child(player)
 	var start := RaadSpec.PLAYER_START
-	## Two metres down the street from the market stand: spawned against it, the spring arm collides
-	## with the stand's collider and the camera ends up inside the hero's head.
-	player.global_position = Vector3(start.x, start.y + 0.3, start.z + RaadSpec.street_bow(start.x) + 2.0)
+	## Half a metre down the street, which the spawn probe measures as free. At +2.0 the hero stood
+	## inside Collider_MarketStand_1_52 and the physics pushed him out by a different amount every
+	## restart, so "the same spawn" was three different points. Free band measured: z 3.80-4.30,
+	## blocked 4.80-8.30, free again from 8.80.
+	player.global_position = Vector3(start.x, start.y + 0.3, start.z + RaadSpec.street_bow(start.x) + 0.5)
 	player.rotation.y = -PI * 0.5
+	if OS.get_environment("RAAD_SPAWNPROBE") != "":
+		_spawn_probe(start)
+
+
+## Development only: which spots along the street are free for the hero's capsule. Prints one line
+## per candidate so the spawn can be a measured point instead of a guess.
+func _spawn_probe(start: Vector3) -> void:
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var space := get_world_3d().direct_space_state
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.4
+	shape.height = 1.7
+	for i in 17:
+		var z: float = start.z + RaadSpec.street_bow(start.x) + float(i) * 0.5
+		var q := PhysicsShapeQueryParameters3D.new()
+		q.shape = shape
+		q.transform = Transform3D(Basis(), Vector3(start.x, start.y + 0.95, z))
+		q.collision_mask = 1
+		var hits := space.intersect_shape(q, 8)
+		var names: Array = []
+		for h in hits:
+			names.append(str(h.collider.name))
+		print("[SPAWNPROBE] z=%.2f free=%s hits=%s" % [z, str(hits.is_empty()), str(names)])
 
 
 ## Small props do not need to cast a shadow at night: their shadow is a few pixels of an already
@@ -533,7 +559,16 @@ func _tidy_gui() -> void:
 		if win.y > 0 and sa.size.y > 0:
 			top_inset = float(sa.position.y) * (vp.y / float(win.y))
 	var top := top_inset + 12.0
-	top = maxf(top, _hud_top(vp, slot) + 10.0)
+	## Directly under the health bar itself, measured from the bar's own rect. Scanning every
+	## Control in the top band picked up a container and dropped the slot 125 px down the screen,
+	## where it read as a box floating over a roof rather than as part of the HUD.
+	var bar_bottom := 0.0
+	var gui := player.get_node_or_null("GUI")
+	if gui != null:
+		for c in gui.find_children("*", "Control", true, false):
+			if c is HudHealth and (c as Control).visible:
+				bar_bottom = maxf(bar_bottom, (c as Control).get_global_rect().end.y)
+	top = maxf(top, bar_bottom + 8.0)
 	var box: float = 96.0 * s
 	slot.anchor_left = 0.0
 	slot.anchor_right = 0.0
