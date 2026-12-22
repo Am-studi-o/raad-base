@@ -46,7 +46,9 @@ func _apply_framing() -> void:
 	var aspect = vp_size.x / max(vp_size.y, 1.0)
 	_portrait = aspect < 1.0
 	if _portrait:
-		spring_length = 2.7
+		## The camera sits at min(spring, hit) and hit measures 2.00 m in the village, so the
+		## distance has to come in under that: 1.15 m puts the hero at roughly 37% of the frame.
+		spring_length = 1.15
 		vertical_offset = 1.7
 		if camera_3d:
 			camera_3d.fov = 80.0
@@ -56,9 +58,6 @@ func _ready():
 	## The arm collides with street props and shrinks to a few centimetres, which crops the hero.
 	## A fixed arm length is worth more than collision handling in a demo: keep the frame.
 	collision_mask = 0
-	## The mask alone still let the arm shorten (hit length 2.00 against a 2.70 m spring), so
-	## drop the cast shape entirely: the arm keeps its length and the frame stays put.
-	shape = null
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			
 	if follow_target.has_signal("strafe_toggled"): ## to avoid hard coding using a SignalSwitch
