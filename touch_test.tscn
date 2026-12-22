@@ -1,0 +1,11 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://demo_level/world_castle.tscn" id="1"]
+[ext_resource type="Script" path="res://touch_driver.gd" id="2"]
+
+[node name="TouchTest" type="Node"]
+
+[node name="World" parent="." instance=ExtResource("1")]
+
+[node name="Driver" type="Node" parent="."]
+script = ExtResource("2")

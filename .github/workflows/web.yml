@@ -1,0 +1,121 @@
+name: web
+
+# Builds the Godot Web export and publishes it to GitHub Pages, then smokes the live page.
+# Same shape as raad-godot's workflow, kept separate so the two projects stay independent.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.8-stable
+  TEMPLATE_VERSION: 4.8.stable
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot engine and export templates
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-${{ env.TEMPLATE_VERSION }}-v1
+
+      - name: Install Godot ${{ env.GODOT_VERSION }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/godot
+          if [ ! -x ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 ]; then
+            curl -sSL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+            unzip -q -o /tmp/godot.zip -d ~/godot
+            chmod +x ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64
+          fi
+          mkdir -p ~/.local/share/godot/export_templates/${TEMPLATE_VERSION}
+          if [ ! -f ~/.local/share/godot/export_templates/${TEMPLATE_VERSION}/web_release.zip ]; then
+            curl -sSL -o /tmp/templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+            unzip -q -o /tmp/templates.tpz -d /tmp/tpl
+            cp -a /tmp/tpl/templates/. ~/.local/share/godot/export_templates/${TEMPLATE_VERSION}/
+          fi
+          ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --version
+
+      - name: Import assets
+        run: |
+          set -euo pipefail
+          ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --import 2>&1 | tail -5
+
+      - name: Export WebGL
+        run: |
+          set -euo pipefail
+          mkdir -p build/web
+          ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --export-release "Web" build/web/index.html 2>&1 | tail -5
+          ls -la build/web
+          test -f build/web/index.html
+          test -f build/web/index.wasm
+          test -f build/web/index.pck
+          echo "[RAAD-WEB] wasm=$(stat -c%s build/web/index.wasm) pck=$(stat -c%s build/web/index.pck) total=$(du -sh build/web | cut -f1)"
+          echo "### build" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "wasm=$(stat -c%s build/web/index.wasm) pck=$(stat -c%s build/web/index.pck)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  smoke:
+    # Against the live site, after deploy. Its own group per commit so a push that supersedes the
+    # build cannot cancel the only report on what actually went live.
+    needs: deploy
+    concurrency:
+      group: smoke-${{ github.sha }}
+      cancel-in-progress: false
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Playwright
+        run: |
+          npm i -D playwright@1 >/dev/null 2>&1
+          npx playwright install --with-deps chromium >/dev/null 2>&1
+      - name: Smoke the published build
+        run: node smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke
+          path: |
+            smoke.png
+            before-mobile.png
+            after-mobile.png
+          retention-days: 14

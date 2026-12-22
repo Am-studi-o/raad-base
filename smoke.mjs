@@ -1,0 +1,77 @@
+// Smoke test for the published raad-base build. Runs after deploy, in CI.
+// Reports console/page errors, how much of the frame is near-black, and whether a drag on the
+// movement stick changes the frame. The dark-pixel ratio is reported, not enforced: this build is
+// new and its first numbers are what we want to see, not what we want to fail on.
+import { chromium } from 'playwright';
+
+const URL = process.env.SMOKE_URL || 'https://am-studi-o.github.io/raad-base/';
+const DARK_LIMIT = Number(process.env.SMOKE_DARK_LIMIT || '0.90');
+const errors = [];
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+page.on('pageerror', e => errors.push('pageerror: ' + (e && e.message ? e.message : String(e))));
+
+const shot = async (path) => {
+  try {
+    return await page.screenshot(path ? { path, timeout: 180000, animations: 'disabled' } : { timeout: 180000, animations: 'disabled' });
+  } catch (e) {
+    errors.push('screenshot ' + (path || 'buffer') + ': ' + e.message.split('\n')[0]);
+    return null;
+  }
+};
+
+await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+await page.waitForFunction(() => {
+  const s = document.querySelector('#status');
+  return !s || getComputedStyle(s).display === 'none' || s.innerText.trim() === '';
+}, null, { timeout: 180000 }).catch(() => errors.push('load: the splash never cleared within 180s'));
+
+await page.waitForTimeout(4000);
+await shot('smoke.png');
+
+const dark = await page.evaluate(async () => {
+  const c = document.querySelector('canvas');
+  if (!c) return 1;
+  const g = document.createElement('canvas');
+  g.width = 320; g.height = 180;
+  const ctx = g.getContext('2d');
+  ctx.drawImage(c, 0, 0, g.width, g.height);
+  const d = ctx.getImageData(0, 0, g.width, g.height).data;
+  let n = 0, dark = 0;
+  for (let i = 0; i < d.length; i += 4) { n++; if (d[i] < 20 && d[i+1] < 20 && d[i+2] < 20) dark++; }
+  return dark / n;
+});
+
+await page.setViewportSize({ width: 390, height: 844 });
+await page.waitForTimeout(1500);
+const b2 = await shot('before-mobile.png');
+const sx = Math.round(390 * 0.15), sy = Math.round(844 * 0.85);
+await page.mouse.move(sx, sy);
+await page.mouse.down();
+for (let i = 1; i <= 12; i++) await page.mouse.move(sx + i * 4, sy - i * 3);
+await page.waitForTimeout(1500);
+const a2 = await shot('after-mobile.png');
+await page.mouse.up();
+const moved = !!(b2 && a2) && Buffer.compare(b2, a2) !== 0;
+
+const lines = [
+  `sha: ${(process.env.GITHUB_SHA || '').slice(0, 7)}`,
+  `url: ${URL}`,
+  `console/page errors: ${errors.length}`,
+  `dark pixels: ${(dark * 100).toFixed(1)}% (limit ${(DARK_LIMIT * 100).toFixed(0)}%, reported)`,
+  `stick drag changed the frame: ${moved}`
+];
+for (const e of errors.slice(0, 40)) lines.push('  ' + e);
+const summary = lines.join('\n');
+console.log(summary);
+try {
+  const fs = await import('node:fs');
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '### smoke\n```\n' + summary + '\n```\n');
+} catch {}
+await browser.close();
+
+if (errors.length > 0) { console.log('SMOKE FAILED: errors'); process.exit(1); }
+if (dark > DARK_LIMIT) { console.log('SMOKE FAILED: the screen is black'); process.exit(1); }
+if (!moved) { console.log('SMOKE FAILED: the stick moved nothing'); process.exit(1); }
+console.log('SMOKE OK');
