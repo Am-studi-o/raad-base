@@ -29,6 +29,12 @@ var show_timer : Timer
 var _bar_mode := 0
 ## Offset from the node origin to the middle of the meshes, measured once and kept.
 var _centre_offset := Vector3.INF
+## One bar for the whole fight. Every enemy reports its distance every physics frame; the closest
+## one is drawn, from the next frame on, so two bars never overlap each other or the touch column.
+static var _frame := -1
+static var _best_id := 0
+static var _best_dist := INF
+static var _drawn_id := 0
 var _dead := false
 
 signal health_updated(new_health)
@@ -158,12 +164,14 @@ func _place_bar() -> void:
 			return
 	var screenspace := cam.unproject_position(world)
 	var vp := get_viewport().get_visible_rect().size
-	## The right-hand column is the touch buttons and the top strip is the hero's own bar: a bar
-	## that would land on either is not drawn at all, because a HUD element over a control is worse
-	## than a bar that is missing.
-	if screenspace.x < 40.0 or screenspace.x > vp.x - 100.0 or screenspace.y < 56.0 or screenspace.y > vp.y * 0.82:
+	## The right-hand column is the touch buttons: it starts at about 79% of the width (308 px of
+	## 390), and the bar must stop 12 px short of it, plus its own half width. The top strip is the
+	## hero's own bar, so a bar that would land on it is not drawn at all.
+	var right_edge_limit: float = vp.x * 0.79 - 12.0
+	if screenspace.y < 56.0 or screenspace.y > vp.y * 0.82:
 		health_bar_control.hide()
 		return
+	screenspace.x = clampf(screenspace.x, 56.0, right_edge_limit - 52.0)
 	health_bar_control.position = screenspace
 	health_bar_control.show()
 
@@ -172,6 +180,21 @@ func _on_show_timer_timeout() -> void:
 		return
 	if health_bar_control:
 		health_bar_control.hide()
+
+
+## True for the one enemy closest to the hero this frame. Called every physics frame by every
+## enemy, whether or not it is in range, so the nearest one always wins.
+func claim_bar(distance: float) -> bool:
+	var f := Engine.get_physics_frames()
+	if f != _frame:
+		_frame = f
+		_drawn_id = _best_id
+		_best_id = 0
+		_best_dist = INF
+	if distance < _best_dist:
+		_best_dist = distance
+		_best_id = get_instance_id()
+	return _drawn_id == get_instance_id()
 
 
 ## The bar had no frame at all, so at night it read as a loose red line lying on the cobbles. A 20%
@@ -191,7 +214,7 @@ func _style_bar() -> void:
 	backing.show_behind_parent = true
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.0, 0.0, 0.0, 0.2)
-	sb.border_color = Color(0.164, 0.039, 0.031, 1.0)
+	sb.border_color = Color(0.541, 0.165, 0.133, 1.0)
 	sb.set_border_width_all(1)
 	backing.add_theme_stylebox_override("panel", sb)
 	backing.anchor_left = 0.5

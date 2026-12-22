@@ -27,7 +27,9 @@ func _ready() -> void:
 	_material.rim_enabled = true
 	_material.rim = 0.5
 	_material.rim_tint = 0.4
-	_material.albedo_color = Color(1.35, 1.32, 1.28)
+	## Warmer than the hero, not just brighter: at the same brightness a silver enemy and a silver
+	## hero read as the same thing. The red channel stays, blue comes down about a sixth.
+	_material.albedo_color = Color(1.30, 1.14, 0.98)
 	for node in find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi == null or mi.mesh == null:

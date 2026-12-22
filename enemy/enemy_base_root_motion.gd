@@ -329,7 +329,7 @@ func _set_state(new_state: int) -> void:
 func _update_bar(distance: float) -> void:
 	if health_system == null:
 		return
-	health_system.set_bar_visible(current_state != state.DEAD and distance <= detect_range)
+	health_system.set_bar_visible(current_state != state.DEAD and distance <= detect_range and health_system.claim_bar(distance))
 
 
 func _face(direction: Vector3, delta: float) -> void:
