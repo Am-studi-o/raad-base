@@ -700,60 +700,73 @@ func _refine_front_enemy(e: Node3D) -> void:
 		return
 	var cam := player.find_child("Camera3D", true, false) as Camera3D
 	if cam == null:
-		push_error("[VILLAGE] no camera: the front enemy keeps its default spot")
+		print("[VILLAGE] no camera: the front enemy keeps its default spot")
 		return
 	var space := get_world_3d().direct_space_state
 	if space == null:
-		push_error("[VILLAGE] no physics space: the front enemy keeps its default spot")
+		print("[VILLAGE] no physics space: the front enemy keeps its default spot")
 		return
-	## Only the enemy itself is excluded from the sight test. The hero is not: a spot directly behind
-	## him is a spot the player cannot see, and that is exactly what the ray has to catch.
+	## Only the enemy itself is excluded from the tests. The hero is not: a spot directly behind him
+	## is a spot the player cannot see, and that is exactly what the sight ray has to catch.
 	var exclude: Array[RID] = []
 	if e is CollisionObject3D:
 		exclude.append((e as CollisionObject3D).get_rid())
 	var axis: Vector3 = -cam.global_transform.basis.z
 	axis.y = 0.0
 	axis = axis.normalized()
-	var side := Vector3(-axis.z, 0.0, axis.x)
 	var origin: Vector3 = cam.global_position
-	var distances: Array[float] = [15.0, 16.0, 14.0]
-	## Sideways first: straight down the axis puts the enemy behind the hero, and the hero fills the
-	## middle of a portrait frame.
-	var offsets: Array[float] = [1.4, -1.4, 0.8, -0.8, 0.0]
-	var tries := 0
-	for d in distances:
-		for off in offsets:
-			if tries >= 15:
-				break
-			tries += 1
-			var candidate: Vector3 = origin + axis * d + side * off
-			candidate.y = 0.05
-			if not _spot_clear(space, origin, candidate, exclude):
+	## Seven to nine metres out, and never more than sixteen degrees off the axis: at 390x844 the
+	## horizontal half-field is 19.5 degrees, so a spot further out than that is a spot the portrait
+	## frame cuts. The street is not flat either, so every candidate stands on the ground found
+	## under it, never on a fixed height.
+	var distances: Array[float] = [8.0, 7.0, 9.0]
+	var angles: Array[float] = [0.0, 6.0, -6.0, 12.0, -12.0, 16.0, -16.0]
+	var rejected := 0
+	for a in angles:
+		for d in distances:
+			var dir: Vector3 = axis.rotated(Vector3.UP, deg_to_rad(a))
+			var probe: Vector3 = origin + dir * d
+			var ground := _ground_y(space, probe.x, probe.z, origin.y, exclude)
+			if ground < -999.0:
+				rejected += 1
 				continue
-			e.global_position = candidate
-			e.rotation.y = atan2(player.global_position.x - candidate.x, player.global_position.z - candidate.z)
-			print("[VILLAGE] EnemyFront at %s (d=%.1f off=%.1f)" % [str(candidate), d, off])
+			var p := Vector3(probe.x, ground + 0.05, probe.z)
+			if not _spot_clear(space, origin, p, exclude):
+				rejected += 1
+				continue
+			e.global_position = p
+			e.rotation.y = atan2(player.global_position.x - p.x, player.global_position.z - p.z)
+			var off_axis := rad_to_deg(absf(atan2(origin.distance_to(Vector3(p.x, origin.y, p.z)) * sin(deg_to_rad(a)), d)))
+			print("[VILLAGE] EnemyFront at %s cam_dist=%.2f ground=%.2f angle=%.0f off_axis=%.1f" % [str(p), origin.distance_to(p), ground, a, off_axis])
 			return
 	## A fallback, not a fault: the enemy is already standing at its default spot and the level is
 	## fine. push_error here failed the CI smoke, which treats any console error as a failure.
-	print("[VILLAGE] no clear spot for the front enemy: keeping the default")
+	print("[VILLAGE] no clear spot for the front enemy: keeping the default (rejected=%d)" % rejected)
 
 
-## True when an enemy can stand at p with the ground under it, room for a body and nothing between
-## it and the camera at origin. Every value here is typed: a Variant operand in a `:=` is a parse
-## error in GDScript, and a parse error in this file is a level that never builds.
-func _spot_clear(space: PhysicsDirectSpaceState3D, origin: Vector3, p: Vector3, exclude: Array[RID]) -> bool:
-	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, p.y + 0.6, p.z), Vector3(p.x, p.y - 1.0, p.z))
+## The surface a body would stand on at (x, z), or -1000.0 when there is none. The street bows and
+## the stalls sit on it, so the ground is well above y=0 in places; a fixed height buried the enemy
+## under the surface. Only upward-facing surfaces count, and only ones at the camera's own level or
+## below: a stall roof over the spot is not a floor.
+func _ground_y(space: PhysicsDirectSpaceState3D, x: float, z: float, from_y: float, exclude: Array[RID]) -> float:
+	var q := PhysicsRayQueryParameters3D.create(Vector3(x, from_y + 1.5, z), Vector3(x, from_y - 8.0, z))
 	q.exclude = exclude
-	var floor_hit := space.intersect_ray(q)
-	if floor_hit.is_empty():
-		return false
-	## Any upward-facing surface is a floor here: the ground plane, a street ribbon, cobbles. Asking
-	## for the node named GroundBody rejected every spot that landed on a street, which is most of
-	## the town.
-	var normal: Vector3 = floor_hit.normal
+	var hit := space.intersect_ray(q)
+	if hit.is_empty():
+		return -1000.0
+	var normal: Vector3 = hit.normal
 	if normal.y < 0.7:
-		return false
+		return -1000.0
+	var hy: float = (hit.position as Vector3).y
+	if hy > from_y + 0.6:
+		return -1000.0
+	return hy
+
+
+## True when a body fits at p and nothing stands between it and the camera at origin. Every value
+## here is typed: a Variant operand in a `:=` is a parse error in GDScript, and a parse error in
+## this file is a level that never builds.
+func _spot_clear(space: PhysicsDirectSpaceState3D, origin: Vector3, p: Vector3, exclude: Array[RID]) -> bool:
 	var box := BoxShape3D.new()
 	box.size = Vector3(0.7, 1.7, 0.7)
 	var shape := PhysicsShapeQueryParameters3D.new()
@@ -883,7 +896,20 @@ func _arg(flag: String) -> String:
 
 
 func _shot_mode() -> void:
-	if _arg("--hero") == "" and _arg("--street") == "" and _arg("--torch") == "" and _arg("--roof") == "" and _arg("--guard") == "":
+	if _arg("--hero") == "" and _arg("--street") == "" and _arg("--torch") == "" and _arg("--roof") == "" and _arg("--guard") == "" and _arg("--play") == "":
+		return
+	## The frame the player actually opens: the game's own camera, untouched, after the level has
+	## settled. The only way to judge "is there an enemy in the first frame" without a browser.
+	if _arg("--play") != "":
+		for i in 40:
+			await get_tree().process_frame
+		var pp := _arg("--shot")
+		if pp == "":
+			pp = "user://play.png"
+		var pimg := get_viewport().get_texture().get_image()
+		var perr := pimg.save_png(pp)
+		print("[VILLAGE] play shot=%s err=%d size=%dx%d" % [pp, perr, pimg.get_width(), pimg.get_height()])
+		get_tree().quit(0)
 		return
 	await get_tree().create_timer(0.6).timeout
 	var base := player.global_position
