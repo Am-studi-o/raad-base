@@ -405,6 +405,7 @@ func _fix_materials() -> void:
 	var pale := 0
 	var trees := 0
 	var blank := 0
+	var blue := 0
 	## One adjusted material per source material, not one per surface. This pass used to duplicate
 	## every material of every mesh in the village, so two hundred boxes built from the same wall
 	## material became two hundred different materials: in GL Compatibility that is two hundred
@@ -438,6 +439,7 @@ func _fix_materials() -> void:
 					blank += 1
 				continue
 			var is_tree := nm.contains("tree")
+			var is_water := nm.contains("water")
 			var key := "%d|%s" % [m.get_instance_id(), "t" if is_tree else "-"]
 			var d: StandardMaterial3D = cache.get(key)
 			if d == null:
@@ -451,6 +453,15 @@ func _fix_materials() -> void:
 					d.albedo_color = d.albedo_color * 0.32
 					d.roughness = maxf(d.roughness, 0.9)
 					pale += 1
+				## Blue with no texture is a placeholder, not a colour choice: the village walls and
+				## cliffs read as flat blue blocks in the first minute of play. They take the same
+				## weathered stone as the street. Water keeps its own colour, or the river becomes
+				## a paved road.
+				if d.albedo_texture == null and d.albedo_color.b > d.albedo_color.r + 0.02 and not is_water:
+					d.albedo_color = Color(0.34, 0.32, 0.29)
+					d.roughness = maxf(d.roughness, 0.95)
+					d.metallic = 0.0
+					blue += 1
 				if is_tree:
 					d.rim_enabled = true
 					d.rim = 0.85
@@ -458,7 +469,7 @@ func _fix_materials() -> void:
 					trees += 1
 				cache[key] = d
 			mi.set_surface_override_material(i, d)
-	print("[VILLAGE] pale_surfaces_darkened=%d tree_surfaces_rimmed=%d blank_surfaces_filled=%d" % [pale, trees, blank])
+	print("[VILLAGE] pale_surfaces_darkened=%d tree_surfaces_rimmed=%d blank_surfaces_filled=%d blue_placeholders_stoned=%d" % [pale, trees, blank, blue])
 
 
 ## The base's placeholder hero is a cartoon character. Until the retargeted hero lands this pulls

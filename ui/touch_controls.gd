@@ -72,10 +72,10 @@ func _vp() -> Vector2:
 
 func _btn_scale() -> float:
 	var vp := _vp()
-	var by_width := clamp(min(vp.x, vp.y) / 390.0, 0.85, 1.6)
+	var by_width: float = clamp(min(vp.x, vp.y) / 390.0, 0.85, 1.6)
 	## Seven buttons in one column need (6 * step + 2 * radius) = 564 units of height at scale 1,
 	## so the column shrinks rather than running off the top of a short viewport.
-	var by_height := max((vp.y - 64.0) / 564.0, 0.6)
+	var by_height: float = max((vp.y - 64.0) / 564.0, 0.6)
 	return min(by_width, by_height)
 
 func _buttons() -> Dictionary:
