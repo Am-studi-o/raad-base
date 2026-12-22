@@ -254,6 +254,12 @@ func _fix_materials() -> void:
 	var pale := 0
 	var trees := 0
 	var blank := 0
+	## One adjusted material per source material, not one per surface. This pass used to duplicate
+	## every material of every mesh in the village, so two hundred boxes built from the same wall
+	## material became two hundred different materials: in GL Compatibility that is two hundred
+	## shader states to switch between every frame, and it cost more than the geometry did.
+	var cache := {}
+	var plain: StandardMaterial3D = null
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
 		for c in n.get_children():
@@ -272,28 +278,34 @@ func _fix_materials() -> void:
 				# a surface with no material makes the renderer ask for instance shader parameters
 				# on a null material, once per frame, for ever: that was 1200+ console errors a run
 				if mi.get_surface_override_material(i) == null:
-					var plain := StandardMaterial3D.new()
-					plain.albedo_color = Color(0.34, 0.32, 0.29)
-					plain.roughness = 0.95
-					plain.metallic = 0.0
+					if plain == null:
+						plain = StandardMaterial3D.new()
+						plain.albedo_color = Color(0.34, 0.32, 0.29)
+						plain.roughness = 0.95
+						plain.metallic = 0.0
 					mi.set_surface_override_material(i, plain)
 					blank += 1
 				continue
-			var d := m.duplicate() as StandardMaterial3D
+			var is_tree := nm.contains("tree")
+			var key := "%d|%s" % [m.get_instance_id(), "t" if is_tree else "-"]
+			var d: StandardMaterial3D = cache.get(key)
 			if d == null:
-				continue
-			if d.emission_enabled:
-				continue
-			var l := d.albedo_color.r * 0.299 + d.albedo_color.g * 0.587 + d.albedo_color.b * 0.114
-			if d.albedo_texture == null and l > 0.42:
-				d.albedo_color = d.albedo_color * 0.32
-				d.roughness = maxf(d.roughness, 0.9)
-				pale += 1
-			if nm.contains("tree"):
-				d.rim_enabled = true
-				d.rim = 0.85
-				d.rim_tint = 0.5
-				trees += 1
+				d = m.duplicate() as StandardMaterial3D
+				if d == null:
+					continue
+				if d.emission_enabled:
+					continue
+				var l := d.albedo_color.r * 0.299 + d.albedo_color.g * 0.587 + d.albedo_color.b * 0.114
+				if d.albedo_texture == null and l > 0.42:
+					d.albedo_color = d.albedo_color * 0.32
+					d.roughness = maxf(d.roughness, 0.9)
+					pale += 1
+				if is_tree:
+					d.rim_enabled = true
+					d.rim = 0.85
+					d.rim_tint = 0.5
+					trees += 1
+				cache[key] = d
 			mi.set_surface_override_material(i, d)
 	print("[VILLAGE] pale_surfaces_darkened=%d tree_surfaces_rimmed=%d blank_surfaces_filled=%d" % [pale, trees, blank])
 
@@ -445,14 +457,31 @@ func _perf_report() -> void:
 			meshes += 1
 	## Script and physics time matter as much as the draw calls: a frame this slow on a real GPU is
 	## usually GDScript walking fifteen hundred nodes, not the renderer.
-	var line := "[PERF] fps=%.1f process=%.1fms physics=%.1fms draw_calls=%d primitives=%d nodes=%d meshes=%d lights=%d video_mem=%.1fMB" % [
+	## Unique materials in the scene: on a GL Compatibility renderer every distinct one is a shader
+	## state switch, and that turned out to cost more than the geometry did.
+	var mats := {}
+	var stack2: Array = [self]
+	while not stack2.is_empty():
+		var n2: Node = stack2.pop_back()
+		for c2 in n2.get_children():
+			stack2.append(c2)
+		if n2 is MeshInstance3D:
+			var mi2 := n2 as MeshInstance3D
+			if mi2.mesh != null:
+				for i2 in mi2.mesh.get_surface_count():
+					var m2: Material = mi2.get_surface_override_material(i2)
+					if m2 == null:
+						m2 = mi2.mesh.surface_get_material(i2)
+					if m2 != null:
+						mats[m2.get_instance_id()] = true
+	var line := "[PERF] fps=%.1f process=%.1fms physics=%.1fms draw_calls=%d primitives=%d nodes=%d meshes=%d materials=%d lights=%d video_mem=%.1fMB" % [
 		Performance.get_monitor(Performance.TIME_FPS),
 		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
 		Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
 		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
 		Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
-		meshes, lights,
+		meshes, mats.size(), lights,
 		Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0]
 	print(line)
 	if OS.has_feature("web"):
