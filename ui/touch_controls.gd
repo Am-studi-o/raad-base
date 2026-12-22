@@ -78,9 +78,14 @@ func _buttons() -> Dictionary:
 
 func _draw() -> void:
 	var s := _btn_scale()
+	## The overlay sits on pale stone, so both discs carry a dark outline of their own. A light
+	## ring alone measured 1.42:1 against the ground and the knob disappeared.
 	draw_circle(stick_center, STICK_RADIUS, Color(0, 0, 0, 0.35))
-	draw_arc(stick_center, STICK_RADIUS, 0.0, TAU, 48, Color(1, 1, 1, 0.45), 3.0)
-	draw_circle(stick_center + stick_vec * STICK_RADIUS, KNOB_RADIUS, Color(1, 1, 1, 0.45))
+	draw_arc(stick_center, STICK_RADIUS, 0.0, TAU, 48, Color(0, 0, 0, 0.5), 2.0)
+	draw_arc(stick_center, STICK_RADIUS - 2.5, 0.0, TAU, 48, Color(1, 1, 1, 0.45), 2.0)
+	var knob := stick_center + stick_vec * STICK_RADIUS
+	draw_circle(knob, KNOB_RADIUS, Color(1, 1, 1, 0.45))
+	draw_arc(knob, KNOB_RADIUS, 0.0, TAU, 48, Color(0, 0, 0, 0.5), 2.0)
 	var font := get_theme_default_font()
 	var labels := {"attack": "ATK", "guard": "GRD", "dodge": "DGE", "jump": "JMP", "interact": "USE", "lockon": "LCK", "item": "ITM"}
 	var btns := _buttons()
