@@ -123,7 +123,15 @@ func _publish_state() -> void:
 		if hs != null:
 			hp = int(hs.get("current_health"))
 	var enemies := get_tree().get_nodes_in_group("targets").size()
-	var st := {"hp": hp, "x": snappedf(pos.x, 0.01), "y": snappedf(pos.y, 0.01), "z": snappedf(pos.z, 0.01), "enemies": enemies}
+	var cam3 := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var cam_pos := Vector3.ZERO
+	var cam_rot := Vector3.ZERO
+	if cam3 != null:
+		cam_pos = cam3.global_position
+		cam_rot = cam3.global_rotation_degrees
+	var st := {"hp": hp, "x": snappedf(pos.x, 0.01), "y": snappedf(pos.y, 0.01), "z": snappedf(pos.z, 0.01), "enemies": enemies,
+		"cam": {"pos": [snappedf(cam_pos.x, 0.01), snappedf(cam_pos.y, 0.01), snappedf(cam_pos.z, 0.01)],
+			"rot": [snappedf(cam_rot.x, 0.01), snappedf(cam_rot.y, 0.01), snappedf(cam_rot.z, 0.01)]}}
 	JavaScriptBridge.eval("window.__RAAD=%s" % JSON.stringify(st), true)
 
 
@@ -376,6 +384,7 @@ func _build_world() -> void:
 	var veg: Node3D = load("res://world/vegetation.gd").new()
 	veg.name = "Vegetation"
 	add_child(veg)
+	_lift_plant_materials.call_deferred()
 	_veg = veg.build()
 
 
@@ -777,7 +786,10 @@ const SHIELD_TEX := {
 	"normal": "res://assets/weapons/RAAD_KiteShield_LOD1__tex_kite-shield_lod1_normal.png",
 	"orm": "res://assets/weapons/RAAD_KiteShield_LOD1__tex_kite-shield_lod1_orm.png",
 }
-const SHIELD_ALBEDO := Color(0.70, 0.70, 0.70)
+## The face was the darkest thing on the character: the ORM map drives a high metalness, and with no
+## reflection probe a metal surface in a moonlit street returns almost nothing. Metalness is forced
+## off, the albedo comes up, and a rim term catches the moon along the shield's edge.
+const SHIELD_ALBEDO := Color(0.95, 0.94, 0.92)
 
 
 func _shield_material() -> StandardMaterial3D:
@@ -796,7 +808,12 @@ func _shield_material() -> StandardMaterial3D:
 	else:
 		m.roughness = 0.62
 		m.metallic = 0.35
-	m.metallic_specular = 0.35
+	m.metallic = 0.0
+	m.metallic_specular = 0.45
+	m.roughness = 0.42
+	m.rim_enabled = true
+	m.rim = 0.65
+	m.rim_tint = 0.35
 	return m
 
 
@@ -1356,7 +1373,7 @@ func _arg(flag: String) -> String:
 
 
 func _shot_mode() -> void:
-	if _arg("--hero") == "" and _arg("--street") == "" and _arg("--torch") == "" and _arg("--roof") == "" and _arg("--guard") == "" and _arg("--play") == "" and _arg("--gate") == "" and _arg("--arcade") == "" and _arg("--anim") == "":
+	if _arg("--hero") == "" and _arg("--street") == "" and _arg("--torch") == "" and _arg("--roof") == "" and _arg("--guard") == "" and _arg("--play") == "" and _arg("--gate") == "" and _arg("--arcade") == "" and _arg("--anim") == "" and _arg("--villager") == "" and _arg("--shield") == "":
 		return
 	## The frame the player actually opens: the game's own camera, untouched, after the level has
 	## settled. The only way to judge "is there an enemy in the first frame" without a browser.
@@ -1413,6 +1430,44 @@ func _shot_mode() -> void:
 		get_tree().quit(0)
 		return
 	await get_tree().create_timer(0.6).timeout
+	if _arg("--shield") != "":
+		var sh := find_child("Shield", true, false) as Node3D
+		if sh != null:
+			var cs := Camera3D.new()
+			cs.fov = 45.0
+			cs.far = 400.0
+			add_child(cs)
+			var out: Vector3 = player.global_transform.basis.x.normalized()
+			cs.global_position = sh.global_position + out * 1.9 + Vector3.UP * 0.30
+			cs.look_at(sh.global_position, Vector3.UP)
+			cs.make_current()
+			for i in 30:
+				await get_tree().process_frame
+			var si := get_viewport().get_texture().get_image()
+			var serr := si.save_png(_arg("--shot") if _arg("--shot") != "" else "user://shield.png")
+			print("[VILLAGE] shield shot err=%d" % serr)
+			get_tree().quit(0)
+			return
+	if _arg("--villager") != "":
+		var vn := "Villager_%s" % (_arg("--villager") if _arg("--villager") != "1" else "0")
+		var v0 := find_child(vn, true, false) as Node3D
+		if v0 != null:
+			var c0 := Camera3D.new()
+			c0.name = "VillagerCam"
+			c0.fov = 50.0
+			c0.far = 400.0
+			add_child(c0)
+			var eye: Vector3 = v0.global_position + Vector3(3.2, 1.45, -3.6)
+			c0.global_position = eye
+			c0.look_at(v0.global_position + Vector3(0, 0.85, 0), Vector3.UP)
+			c0.make_current()
+			for i in 30:
+				await get_tree().process_frame
+			var vi := get_viewport().get_texture().get_image()
+			var verr := vi.save_png(_arg("--shot") if _arg("--shot") != "" else "user://villager.png")
+			print("[VILLAGE] villager shot err=%d" % verr)
+			get_tree().quit(0)
+			return
 	var base := player.global_position
 	var cam := Camera3D.new()
 	cam.name = "ShotCamera"
@@ -1505,3 +1560,60 @@ func _shot_mode() -> void:
 	var err := img.save_png(path)
 	print("[VILLAGE] shot=%s err=%d size=%dx%d" % [path, err, img.get_width(), img.get_height()])
 	get_tree().quit(0 if err == OK else 1)
+
+
+## Every green thing in the level gets a floor under it. The art director kept sampling bushes at
+## (9,18,0) even after the shrub material was fixed, because the materials the level actually draws
+## are copies made by a later tint pass: the emission set in vegetation.gd never reaches them. This
+## runs last, lifts any material wearing a plant texture, and prints every one it touched by name.
+## The floor is an albedo floor, not emission: emissive foliage feeds the glow pass and glow spreads
+## over the whole frame, which lifted every black pixel in the game, sky included, to a flat grey.
+const PLANT_TEX := ["grass", "shrub", "leaf", "leaves", "plant", "moss", "ivy", "bush", "tree", "vine", "fern"]
+
+
+func _lift_plant_materials() -> void:
+	var stack: Array = [self]
+	var seen := {}
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n.get_class() == "WorldEnvironment":
+			continue
+		var mi := n as GeometryInstance3D
+		if mi == null:
+			continue
+		var mats: Array = []
+		if mi.material_override != null:
+			mats.append(mi.material_override)
+		if mi is MultiMeshInstance3D:
+			var mm := (mi as MultiMeshInstance3D).multimesh
+			if mm != null and mm.mesh != null:
+				for i in mm.mesh.get_surface_count():
+					mats.append(mm.mesh.surface_get_material(i))
+		var m3 := mi as MeshInstance3D
+		if m3 != null and m3.mesh != null:
+			for i in m3.mesh.get_surface_count():
+				mats.append(m3.get_active_material(i))
+		for mat in mats:
+			var sm := mat as StandardMaterial3D
+			if sm == null or sm.albedo_texture == null:
+				continue
+			var tex_name := String(sm.albedo_texture.resource_path).get_file().to_lower()
+			if tex_name.contains("sky"):
+				continue
+			var plant := false
+			for k in PLANT_TEX:
+				if tex_name.contains(k):
+					plant = true
+					break
+			if not plant:
+				continue
+			var key := tex_name + "|" + str(sm.albedo_color)
+			if not seen.has(key):
+				seen[key] = true
+				print("[PLANTMAT] node=%s tex=%s albedo=%.2f/%.2f/%.2f emission_was=%s" % [mi.name, tex_name, sm.albedo_color.r, sm.albedo_color.g, sm.albedo_color.b, str(sm.emission_enabled)])
+			var floor_col := Color(0.42, 0.50, 0.26)
+			sm.albedo_color = Color(maxf(sm.albedo_color.r, floor_col.r), maxf(sm.albedo_color.g, floor_col.g), maxf(sm.albedo_color.b, floor_col.b))
+			sm.emission_enabled = false
+	print("[PLANTMAT] materials lifted=%d" % seen.size())

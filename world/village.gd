@@ -31,6 +31,7 @@ func build() -> Dictionary:
 	_build_ruins()
 	_build_houses()
 	_build_props()
+	_build_npcs()
 	_build_torches()
 	print("[RAAD-GODOT] village_oversized_rescaled=%d" % _oversized)
 	return {"houses": houses, "props": props, "landmarks": landmarks, "colliders": colliders, "oversized": _oversized}
@@ -992,3 +993,136 @@ func _build_props() -> void:
 							props += 1
 			t += 6.5
 			k += 1
+
+
+## Villagers on the street. The armoured model that used to stand here read as a second enemy: same
+## silhouette, same plate, only a darker colour, and the art director rejected it twice. A villager is
+## built from primitives instead, so the read is a robe and a hood at twenty metres and nothing about
+## it suggests a fighter.
+## Three cloth variants so the three villagers are not the same person three times. Values sit at
+## the dark end, but a villager has to be readable as a shape at twenty metres, not vanish.
+const VILLAGER_CLOTHES := [Color(0.26, 0.24, 0.20), Color(0.22, 0.23, 0.19), Color(0.28, 0.22, 0.18)]
+const VILLAGER_HOOD := Color(0.18, 0.16, 0.13)
+const VILLAGER_SKIN := Color(0.36, 0.29, 0.23)
+const VILLAGER_HEIGHT := 0.84
+
+
+func _villager_material(col: Color, noisy: bool = false) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = 0.9
+	m.metallic = 0.0
+	m.metallic_specular = 0.0
+	if noisy:
+		# a flat colour on a primitive reads as plastic: a low-frequency noise map gives the robe
+		# some grain without a texture asset
+		var n := FastNoiseLite.new()
+		n.noise_type = FastNoiseLite.TYPE_SIMPLEX
+		n.frequency = 0.09
+		var tex := NoiseTexture2D.new()
+		tex.width = 128
+		tex.height = 128
+		tex.noise = n
+		tex.seamless = true
+		m.albedo_texture = tex
+		m.uv1_scale = Vector3(3.0, 3.0, 3.0)
+	return m
+
+
+func _part(mesh: Mesh, mat: Material, at: Vector3, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = at
+	mi.rotation = rot
+	return mi
+
+
+func _make_villager(i: int) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Villager_%d" % i
+	# a villager is shorter than the hero and a little hunched: the height difference is what stops
+	# the silhouette reading as a second fighter at distance
+	root.scale = Vector3.ONE * VILLAGER_HEIGHT
+	var cloth := _villager_material(VILLAGER_CLOTHES[i % VILLAGER_CLOTHES.size()], true)
+	var hood := _villager_material(VILLAGER_HOOD)
+	var skin := _villager_material(VILLAGER_SKIN)
+	# robe: ankles to the waist, the widest part of the silhouette
+	var robe := CylinderMesh.new()
+	robe.top_radius = 0.20
+	robe.bottom_radius = 0.33
+	robe.height = 1.02
+	robe.radial_segments = 14
+	root.add_child(_part(robe, cloth, Vector3(0, 0.55, 0)))
+	# upper body leans forward a few degrees: a standing villager is not a plumb line
+	var upper := Node3D.new()
+	upper.name = "Upper"
+	upper.position = Vector3(0, 1.06, 0)
+	upper.rotation.x = deg_to_rad(-6.0)
+	root.add_child(upper)
+	var torso := CylinderMesh.new()
+	torso.top_radius = 0.20
+	torso.bottom_radius = 0.20
+	torso.height = 0.52
+	torso.radial_segments = 14
+	upper.add_child(_part(torso, cloth, Vector3(0, 0.24, 0)))
+	# shoulders: a wide flat cap, the shape that turns a column into a person
+	var shoulder := SphereMesh.new()
+	shoulder.radius = 0.245
+	shoulder.height = 0.22
+	upper.add_child(_part(shoulder, cloth, Vector3(0, 0.47, 0)))
+	var neck := CylinderMesh.new()
+	neck.top_radius = 0.055
+	neck.bottom_radius = 0.065
+	neck.height = 0.10
+	neck.radial_segments = 8
+	upper.add_child(_part(neck, skin, Vector3(0, 0.54, 0.01)))
+	var head := SphereMesh.new()
+	head.radius = 0.100
+	head.height = 0.20
+	upper.add_child(_part(head, skin, Vector3(0, 0.64, 0.02)))
+	var hood_mesh := SphereMesh.new()
+	hood_mesh.radius = 0.135
+	hood_mesh.height = 0.28
+	upper.add_child(_part(hood_mesh, hood, Vector3(0, 0.68, -0.035)))
+	# arms: hanging, slightly out from the body
+	for s in [-1.0, 1.0]:
+		var arm := CylinderMesh.new()
+		arm.top_radius = 0.052
+		arm.bottom_radius = 0.042
+		arm.height = 0.56
+		arm.radial_segments = 8
+		upper.add_child(_part(arm, cloth, Vector3(0.235 * s, 0.16, 0.0), Vector3(deg_to_rad(3.0) * s, 0.0, deg_to_rad(-7.0) * s)))
+	# the accessory that separates a villager from an enemy at fifteen metres: a satchel, slung
+	var bag := BoxMesh.new()
+	bag.size = Vector3(0.26, 0.24, 0.13)
+	upper.add_child(_part(bag, _villager_material(Color(0.30, 0.22, 0.13)), Vector3(0.20, 0.02, 0.10), Vector3(0.0, deg_to_rad(-12.0), 0.0)))
+	var strap := BoxMesh.new()
+	strap.size = Vector3(0.05, 0.62, 0.03)
+	upper.add_child(_part(strap, _villager_material(Color(0.24, 0.18, 0.11)), Vector3(0.02, 0.30, 0.14), Vector3(0.0, 0.0, deg_to_rad(28.0))))
+	# a walking staff: one vertical line that breaks the robe's symmetry and says "villager"
+	var staff := CylinderMesh.new()
+	staff.top_radius = 0.022
+	staff.bottom_radius = 0.028
+	staff.height = 1.40
+	staff.radial_segments = 6
+	root.add_child(_part(staff, _villager_material(Color(0.17, 0.13, 0.09)), Vector3(0.30, 0.70, 0.06)))
+	# breathing: a slow sway so the street has people in it, not statues
+	var sway := create_tween().set_loops()
+	sway.tween_property(root, "rotation:x", deg_to_rad(1.4), 2.6 + 0.4 * float(i)).set_delay(0.3 * float(i))
+	sway.tween_property(root, "rotation:x", deg_to_rad(-1.0), 3.1 + 0.3 * float(i))
+	return root
+
+
+func _build_npcs() -> void:
+	var spots := [Vector3(36.0, 0.0, 2.3), Vector3(12.5, 0.0, 4.2), Vector3(46.0, 0.0, -1.7)]
+	var placed := 0
+	for i in spots.size():
+		var p: Vector3 = spots[i]
+		var v := _make_villager(i)
+		v.position = Vector3(p.x, 0.0, p.z + RaadSpec.street_bow(p.x))
+		v.rotation.y = float(i) * 2.1
+		add_child(v)
+		props += 1
+		placed += 1
+	print("[NPC] villagers placed=%d" % placed)
