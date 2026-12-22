@@ -78,7 +78,7 @@ func _ready() -> void:
 	## level and the least visible at night.
 	## Category probes: hide one kind of thing at a time and measure, so the cost can be attributed
 	## instead of guessed. Nothing is deleted; the nodes are only made invisible.
-	for probe in ["nofoliage=1", "noroofs=1", "nowalls=1", "nonight=1"]:
+	for probe in ["nofoliage=1", "noroofs=1", "nowalls=1", "nonight=1", "nograss=1", "notrees=1", "nobrush=1"]:
 		if _query().contains(probe):
 			_probe_hide(probe.trim_suffix("=1").trim_prefix("no"))
 	if _query().contains("noshadow=1"):
@@ -182,7 +182,13 @@ func _probe_hide(what: String) -> void:
 			continue
 		var nm := String(n.name).to_lower()
 		var hit := false
-		if what == "foliage":
+		if what == "grass":
+			hit = nm.contains("grass")
+		elif what == "trees":
+			hit = nm.contains("tree") or nm.contains("trunk") or nm.contains("canopy")
+		elif what == "brush":
+			hit = nm.contains("brush") or nm.contains("bush") or nm.contains("rock")
+		elif what == "foliage":
 			hit = nm.contains("veget") or nm.contains("grass") or nm.contains("tree") or nm.contains("bush") or nm.contains("leaf") or nm.contains("foliage")
 		elif what == "roofs":
 			hit = nm.contains("roof")
