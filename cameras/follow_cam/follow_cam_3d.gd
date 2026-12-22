@@ -65,10 +65,15 @@ func _apply_framing() -> void:
 	print("[CAM] vp=%s aspect=%.2f spring=%.2f hit=%.2f h_off=%.2f v_off=%.2f fov=%.1f" % [str(vp_size), aspect, spring_length, get_hit_length(), camera_3d.h_offset if camera_3d else -1.0, vertical_offset, camera_3d.fov if camera_3d else -1.0])
 
 func _ready():
-	## The arm collides with street props and shrinks to a few centimetres, which crops the hero.
-	## A fixed arm length is worth more than collision handling in a demo: keep the frame.
-	collision_mask = 0
+	## The arm collides with the world again: with no collision the camera walked straight through
+	## a house and the screen became a flat white wall. It stays a ray (no shape) so street props
+	## and cobbles cannot shrink it to a few centimetres, and the hero is excluded or the ray would
+	## stop on the body it starts inside.
+	collision_mask = 1
 	shape = null
+	margin = 0.2
+	if follow_target is CollisionObject3D:
+		add_excluded_object((follow_target as CollisionObject3D).get_rid())
 	## Never request pointer lock here: this runs before any user gesture, which the browser
 	## refuses with NotAllowedError. A mouse-only device gets it on its first click instead.
 	_capture_on_click = not OS.has_feature("web") and not DisplayServer.is_touchscreen_available()
@@ -97,6 +102,16 @@ func _input(event):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	mouse_control(event)
 	
+## The floor the arm may not go under. A corner can still pull the ray in to nothing, and a camera
+## sitting inside masonry is worse than one clipping a little: keep a body's length of arm.
+@export var min_arm_length : float = 1.5
+
+
+func _process(_delta: float) -> void:
+	if camera_3d != null and camera_3d.position.z < min_arm_length:
+		camera_3d.position.z = min_arm_length
+
+
 func _physics_process(_delta):
 	joystick_control() # run in physics processr ather than event for smoother action
 	_follow_target(follow_target)
