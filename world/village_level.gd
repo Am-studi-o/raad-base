@@ -167,7 +167,7 @@ func _merge_static_village() -> void:
 			var m: Material = mi.get_surface_override_material(0)
 			if m == null:
 				m = mi.mesh.surface_get_material(0)
-			if m == null or not (m is StandardMaterial3D):
+			if m == null:
 				continue
 			var key := "%d|%d" % [mi.mesh.get_instance_id(), m.get_instance_id()]
 			if not groups.has(key):
@@ -181,7 +181,7 @@ func _merge_static_village() -> void:
 			var m2: Material = mi.get_surface_override_material(i)
 			if m2 == null:
 				m2 = mi.mesh.surface_get_material(i)
-			if m2 == null or not (m2 is StandardMaterial3D):
+			if m2 == null:
 				continue
 			usable = true
 			var mk := m2.get_instance_id()
@@ -234,6 +234,8 @@ func _merge_static_village() -> void:
 			node.get_parent().remove_child(node)
 			node.queue_free()
 	print("[VILLAGE] merged_static_objects=%d replacements=%d" % [victims.size(), made])
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.__merge=%s" % JSON.stringify("[VILLAGE] merged_static_objects=%d replacements=%d" % [victims.size(), made]), true)
 
 
 ## Distance culling for the static village. The frame cost here is per object, not per triangle:
