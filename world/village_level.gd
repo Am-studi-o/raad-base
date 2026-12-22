@@ -76,6 +76,11 @@ func _ready() -> void:
 	## Diagnosis: the moon casts a four-split shadow map, which means the whole village is drawn four
 	## more times every frame. On a GL Compatibility renderer that is the most expensive thing in the
 	## level and the least visible at night.
+	## Category probes: hide one kind of thing at a time and measure, so the cost can be attributed
+	## instead of guessed. Nothing is deleted; the nodes are only made invisible.
+	for probe in ["nofoliage=1", "noroofs=1", "nowalls=1", "nonight=1"]:
+		if _query().contains(probe):
+			_probe_hide(probe.trim_suffix("=1").trim_prefix("no"))
 	if _query().contains("noshadow=1"):
 		for n in find_children("*", "DirectionalLight3D", true, false):
 			(n as DirectionalLight3D).shadow_enabled = false
@@ -163,6 +168,41 @@ func _visibility_budget() -> void:
 			g.visibility_range_end_margin = 8.0
 			near += 1
 	print("[VILLAGE] visibility: %d props end at 38 m, %d large objects end at 80 m" % [near, far])
+
+
+## Hides one category of the level for a measurement. Foliage is the first suspect: grass, bushes and
+## billboards are alpha-tested or transparent, and overdraw on a phone GPU is expensive in a way that
+## neither draw calls nor triangles show.
+func _probe_hide(what: String) -> void:
+	var hidden := 0
+	var stack: Array = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is Node3D and not (n as Node3D).visible:
+			continue
+		var nm := String(n.name).to_lower()
+		var hit := false
+		if what == "foliage":
+			hit = nm.contains("veget") or nm.contains("grass") or nm.contains("tree") or nm.contains("bush") or nm.contains("leaf") or nm.contains("foliage")
+		elif what == "roofs":
+			hit = nm.contains("roof")
+		elif what == "walls":
+			hit = nm.contains("wall") or nm.contains("house") or nm.contains("stone")
+		if hit and n is Node3D:
+			(n as Node3D).visible = false
+			hidden += 1
+			continue
+		for c in n.get_children():
+			stack.append(c)
+	if what == "night":
+		var we := get_node_or_null("WorldEnvironment") as WorldEnvironment
+		if we != null and we.environment != null:
+			we.environment.fog_enabled = false
+			we.environment.glow_enabled = false
+			hidden = 1
+	print("[VILLAGE] probe %s: %d hidden" % [what, hidden])
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.__probe=%s" % JSON.stringify("[VILLAGE] probe %s: %d hidden" % [what, hidden]), true)
 
 
 # ------------------------------------------------------------------ world
