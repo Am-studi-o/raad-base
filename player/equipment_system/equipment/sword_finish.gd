@@ -1,16 +1,12 @@
 extends Node3D
-## The exported sword reads as a dark wire from the front and as a burnt white sliver from behind:
-## a low roughness with a hard highlight does both. The blade gets a plain steel colour at a
-## moderate metallic and roughness, the other surfaces keep their own textures.
+## The sword's own materials are metal, and metal with no environment to reflect is what made the
+## blade read as a black wire from one side and a blown-out white strip from the other. The whole
+## sword is now a matte surface instead: with metallic at zero it is pure diffuse, so it cannot
+## reach pure white without a direct light on it, and the edges stop dithering because the
+## material never uses alpha.
 
-const METALLIC := 0.35
-const ROUGHNESS := 0.45
-## Multiplies the albedo texture, so above 1.0 brightens it rather than tinting it down.
-const ALBEDO_GAIN := Color(1.4, 1.4, 1.45)
-
-const STEEL_ALBEDO := Color(0.72, 0.74, 0.78, 1.0)
-const STEEL_METALLIC := 0.25
-const STEEL_ROUGHNESS := 0.55
+const ALBEDO := Color(0.55, 0.57, 0.62, 1.0)
+const ROUGHNESS := 0.6
 
 func _ready() -> void:
 	for node in find_children("*", "MeshInstance3D", true, false):
@@ -22,15 +18,11 @@ func _ready() -> void:
 			if not (src is BaseMaterial3D):
 				continue
 			var mat := (src as BaseMaterial3D).duplicate() as BaseMaterial3D
-			if mat.resource_name.to_lower().contains("steel"):
-				mat.albedo_texture = null
-				mat.albedo_color = STEEL_ALBEDO
-				mat.metallic = STEEL_METALLIC
-				mat.roughness = STEEL_ROUGHNESS
-				## The dithered edge came from alpha on a material that never needed it.
-				mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
-			else:
-				mat.metallic = METALLIC
-				mat.roughness = ROUGHNESS
-				mat.albedo_color = ALBEDO_GAIN
+			mat.albedo_color = ALBEDO
+			mat.metallic = 0.0
+			mat.metallic_specular = 0.25
+			mat.roughness = ROUGHNESS
+			mat.emission_enabled = false
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+			mat.cull_mode = BaseMaterial3D.CULL_BACK
 			mi.set_surface_override_material(i, mat)
