@@ -7,7 +7,7 @@ extends Control
 
 const STICK_RADIUS := 74.0
 const KNOB_RADIUS := 32.0
-const BTN_RADIUS := 38.0
+const BTN_RADIUS := 56.0
 const LOOK_SENS := 0.0045
 
 var move_touch := -1
@@ -48,21 +48,10 @@ func _relayout() -> void:
 	_apply_camera_framing(vp)
 	queue_redraw()
 
-func _apply_camera_framing(vp: Vector2) -> void:
-	## Portrait phones crop the hero with the stock 75 deg FOV; widen it and drop
-	## the camera a little so the character reads against the wall.
-	var cam = _find_cam()
-	if cam == null:
-		return
-	var camera : Camera3D = cam.get_node_or_null("Camera3D")
-	if camera == null:
-		return
-	if vp.y > vp.x:
-		camera.fov = 88.0
-		cam.spring_length = 4.6
-	else:
-		camera.fov = 75.0
-		cam.spring_length = 3.5
+func _apply_camera_framing(_vp: Vector2) -> void:
+	## Framing is owned by FollowCam (see follow_cam_3d.gd _apply_framing). This used to set its
+	## own fov and spring length here, which fought the camera's own values and cropped the hero.
+	return
 
 func _vp() -> Vector2:
 	return get_viewport().get_visible_rect().size
@@ -72,24 +61,19 @@ func _btn_scale() -> float:
 	return clamp(min(vp.x, vp.y) / 420.0, 0.85, 1.6)
 
 func _buttons() -> Dictionary:
+	## One column on the far right. Two columns put a stack of buttons over the hero's body at
+	## phone width; a single column keeps every button clear of him.
 	var vp := _vp()
 	var w := vp.x
 	var h := vp.y
 	var s := _btn_scale()
 	var d := {}
-	var c1 = w - 80.0 * s
-	var c2 = w - 175.0 * s
-	var r1 = h - 130.0 * s
-	var r2 = h - 210.0 * s
-	var r3 = h - 290.0 * s
-	var r4 = h - 370.0 * s
-	d["attack"] = Vector2(c1, r1)
-	d["guard"] = Vector2(c2, r1)
-	d["dodge"] = Vector2(c1, r2)
-	d["jump"] = Vector2(c2, r2)
-	d["interact"] = Vector2(c1, r3)
-	d["lockon"] = Vector2(c2, r3)
-	d["item"] = Vector2(c1, r4)
+	var cx = w - 48.0 * s
+	var step = BTN_RADIUS * s * 2.0 + 12.0 * s
+	var r0 = h - 70.0 * s
+	var order := ["attack", "guard", "dodge", "jump", "interact", "lockon", "item"]
+	for i in order.size():
+		d[order[i]] = Vector2(cx, r0 - i * step)
 	return d
 
 func _draw() -> void:
@@ -103,9 +87,9 @@ func _draw() -> void:
 	for bname in btns:
 		var bp : Vector2 = btns[bname]
 		var r : float = BTN_RADIUS * s
-		var col := Color(0, 0, 0, 0.35)
+		var col := Color(0, 0, 0, 0.18)
 		if held.get(bname, false):
-			col = Color(0.9, 0.25, 0.2, 0.6)
+			col = Color(0.9, 0.25, 0.2, 0.45)
 		draw_circle(bp, r, col)
 		draw_arc(bp, r, 0.0, TAU, 40, Color(1, 1, 1, 0.45), 2.0)
 		if font:
