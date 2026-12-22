@@ -1664,7 +1664,37 @@ func _lift_plant_materials() -> void:
 const NIGHT_ALBEDO_CEIL := 0.55
 const NIGHT_SPEC_CEIL := 0.15
 const NIGHT_ROUGH_FLOOR := 0.80
-const NIGHT_KEEP_TEX := ["old_stone_wall", "plastered_stone_wall", "beige_wall", "cobblestone", "grass_ground", "reed_roof", "wood_planks_dirt", "bark", "sky"]
+## Node names, not texture families. A texture whitelist exempts every other prop that happens to
+## share an atlas, and the village kit packs every wall into one stone atlas: the list exempted 397
+## meshes by accident while never exempting the things that had to be spared. A node is kept when
+## its own name or any ancestor's name is on this list, so a mesh buried inside `Brazier` or
+## `Villager_0` is covered by its parent.
+const NIGHT_KEEP_NODES := [
+	# the hero and everything he carries. The player subtree is skipped separately below; these
+	# cover the weapon models if they are ever reparented off it.
+	"knight_manny", "raad_herosword", "raad_kiteshield", "swordmodel", "shieldmodel",
+	# light sources: the fire is the only warm thing in the frame and the bowl is iron, not stone
+	"brazier", "torch", "flame", "fire", "candle", "lantern", "ember",
+	# the sky quad
+	"sky",
+	# the ground and the streets, measured and approved
+	"ground", "square", "street", "paving", "road",
+	# vegetation: the albedo floor from the plant pass is the approved value
+	"veg_", "tree", "bush", "shrub", "plant", "reed", "fern", "grass",
+	# the villagers are hand-authored and get their own material pass
+	"villager",
+]
+
+
+func _night_keep_node(n: Node) -> bool:
+	var cur: Node = n
+	while cur != null:
+		var nm := str(cur.name).to_lower()
+		for k in NIGHT_KEEP_NODES:
+			if nm.contains(k):
+				return true
+		cur = cur.get_parent()
+	return false
 
 
 func _clamp_night_materials() -> void:
@@ -1702,13 +1732,7 @@ func _clamp_night_materials() -> void:
 			if seen.has(key):
 				continue
 			seen[key] = true
-			var tex := String(sm.albedo_texture.resource_path).to_lower() if sm.albedo_texture != null else ""
-			var keep := false
-			for k in NIGHT_KEEP_TEX:
-				if tex.contains(k):
-					keep = true
-					break
-			if keep:
+			if _night_keep_node(gi):
 				continue
 			var before := sm.albedo_color
 			var after := Color(minf(before.r, NIGHT_ALBEDO_CEIL), minf(before.g, NIGHT_ALBEDO_CEIL), minf(before.b, NIGHT_ALBEDO_CEIL), before.a)
@@ -1717,7 +1741,13 @@ func _clamp_night_materials() -> void:
 			sm.albedo_color = after
 			sm.metallic_specular = minf(sm.metallic_specular, NIGHT_SPEC_CEIL)
 			sm.roughness = maxf(sm.roughness, NIGHT_ROUGH_FLOOR)
-			sm.metallic = 0.0
+			# A forced metallic of zero turns a semi-metallic prop into a diffuse one: it stops
+			# reflecting the dark sky and starts taking all the direct light, so it comes out
+			# brighter than it started and reads orange under the torches. Only materials that
+			# were already effectively non-metal get flattened; real metal keeps its metallic and
+			# is darkened through roughness instead.
+			if sm.metallic < 0.2:
+				sm.metallic = 0.0
 			if before != after or spec_before != sm.metallic_specular or rough_before != sm.roughness:
 				changed += 1
 				print("[NIGHTCLAMP] node=%s tex=%s albedo=%.2f/%.2f/%.2f -> %.2f/%.2f/%.2f spec=%.2f->%.2f rough=%.2f->%.2f" % [gi.name, (String(sm.albedo_texture.resource_path).get_file() if sm.albedo_texture != null else "none"), before.r, before.g, before.b, after.r, after.g, after.b, spec_before, sm.metallic_specular, rough_before, sm.roughness])
