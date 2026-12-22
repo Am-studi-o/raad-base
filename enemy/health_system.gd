@@ -29,12 +29,10 @@ var show_timer : Timer
 var _bar_mode := 0
 ## Offset from the node origin to the middle of the meshes, measured once and kept.
 var _centre_offset := Vector3.INF
-## One bar for the whole fight. Every enemy reports its distance every physics frame; the closest
-## one is drawn, from the next frame on, so two bars never overlap each other or the touch column.
-static var _frame := -1
-static var _best_id := 0
-static var _best_dist := INF
-static var _drawn_id := 0
+## One bar for the whole fight: every enemy reports its distance and the closest one wins, so two
+## bars never overlap each other or the touch column.
+static var _dists := {}
+var _last_ok := false
 var _dead := false
 
 signal health_updated(new_health)
@@ -182,19 +180,24 @@ func _on_show_timer_timeout() -> void:
 		health_bar_control.hide()
 
 
-## True for the one enemy closest to the hero this frame. Called every physics frame by every
-## enemy, whether or not it is in range, so the nearest one always wins.
+## True for the one enemy closest to the hero. Called every physics frame by every enemy, whether
+## or not it is in range, so the nearest one always wins.
 func claim_bar(distance: float) -> bool:
-	var f := Engine.get_physics_frames()
-	if f != _frame:
-		_frame = f
-		_drawn_id = _best_id
-		_best_id = 0
-		_best_dist = INF
-	if distance < _best_dist:
-		_best_dist = distance
-		_best_id = get_instance_id()
-	return _drawn_id == get_instance_id()
+	## ?pause=1 stops the physics loop, so the arbitration would freeze on a stale answer and the bar
+	## would disappear from the frozen frame. Hold whatever the last live frame decided.
+	if get_tree().paused:
+		return _last_ok
+	var now := Time.get_ticks_msec()
+	_dists[get_instance_id()] = [distance, now]
+	var best := INF
+	for k in _dists.keys():
+		var entry: Array = _dists[k]
+		if now - int(entry[1]) > 1500:
+			_dists.erase(k)
+			continue
+		best = minf(best, float(entry[0]))
+	_last_ok = distance <= best
+	return _last_ok
 
 
 ## The bar had no frame at all, so at night it read as a loose red line lying on the cobbles. A 20%

@@ -22,20 +22,27 @@ var _front_cam := false
 func _ready() -> void:
 	## ?empty=1 answers one question only: how fast is an empty Godot scene in the same browser
 	## that renders this village at about one frame a second? A camera, one plane, one light.
-	if _query().contains("empty=1"):
+	var boot := _query()
+	if boot.contains("empty=1"):
 		_empty_scene()
 		return
+	## Two probes that answer "what is slow": the world without enemies, and the level without the
+	## village geometry at all. Same camera, same player, same HUD, so the difference is the cost.
+	var skip_world := boot.contains("novillage=1")
+	var skip_enemies := boot.contains("noenemies=1")
 	_lighting()
-	_build_world()
-	_fix_materials()
-	_shadow_budget()
+	if not skip_world:
+		_build_world()
+		_fix_materials()
+		_shadow_budget()
 	_spawn_player()
 	# only the nearest handful of torches burn: a street has a dozen, the GPU pays for four
 	var budget := RaadFireBudget.new()
 	budget.name = "FireBudget"
 	add_child(budget)
 	# the hero is the art director's now: the world places him and does not touch his materials
-	_spawn_enemies()
+	if not skip_enemies:
+		_spawn_enemies()
 	_tidy_gui()
 	print("[VILLAGE] %s" % str(_summary))
 	print("[VILLAGE] veg=%s" % str(_veg))
