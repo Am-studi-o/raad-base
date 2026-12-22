@@ -543,7 +543,8 @@ func _clamp_fit(node: Node3D, fit_x: float, fit_z: float) -> float:
 
 ## Cloth and sacks must not read as metal: the kit shares a few materials, so the fabric pieces are
 ## forced matte wherever they are placed.
-const CLOTH := ["Bag", "Bags", "Package_1", "Package_2", "Hay", "Cart", "MarketStand_1", "MarketStand_2"]
+const SMALL_PIECES := ["Barrel", "Crate", "Bags", "Hay", "Bench_1"]
+const CLOTH := ["Bag", "Bags", "Package_1", "Package_2", "Hay", "Cart", "MarketStand_1", "MarketStand_2", "Bench_1", "Fence"]
 
 
 ## The kit arrives in warm brown stone. Fantasy reads cold: shift every kit material toward a
@@ -935,14 +936,14 @@ func _build_torches() -> void:
 		var length := d.length()
 		var dir := d.normalized()
 		var side := Vector3(-dir.z, 0, dir.x)
-		var t := 7.0
+		var t := 6.0
 		var k := 0
 		while t < length - 4.0:
 			var sgn: float = 1.0 if (k % 2 == 0) else -1.0
 			var p: Vector3 = a + dir * t + side * (half + 0.5) * sgn
 			p.z += RaadSpec.street_bow(p.x)
 			_torch(p)
-			t += 11.0
+			t += 8.0
 			k += 1
 
 
@@ -972,14 +973,22 @@ func _build_props() -> void:
 		var length := d.length()
 		var dir := d.normalized()
 		var side := Vector3(-dir.z, 0, dir.x)
-		var t := 12.0
+		var t := 8.0
 		var k := 0
-		while t < length - 6.0:
+		while t < length - 4.0:
 			var sgn: float = 1.0 if (k % 2 == 0) else -1.0
 			var p: Vector3 = a + dir * t + side * (half - 0.9) * sgn
 			if not _in_pocket(p.x, p.z, 0.5) and not _in_square(p.x, p.z, 0.0):
 				var piece: String = RaadSpec.PROP_PIECES[(i + k) % RaadSpec.PROP_PIECES.size()]
-				if _place(piece, p, randf() * TAU, 1.6, 1.6, false) != null:
+				if _place(piece, p, randf() * TAU, 1.4, 2.0, false) != null:
 					props += 1
-			t += 11.0
+				# a second, smaller piece beside it: one prop every eleven metres read as furniture
+				# dropped on an empty street rather than a street someone lives in
+				if k % 3 != 2:
+					var q: Vector3 = p + dir * 0.95 + side * sgn * 0.15
+					var extra: String = SMALL_PIECES[(i + k) % SMALL_PIECES.size()]
+					if not _in_pocket(q.x, q.z, 0.4) and not _in_square(q.x, q.z, 0.0):
+						if _place(extra, q, randf() * TAU, 0.75, 1.05, false) != null:
+							props += 1
+			t += 6.5
 			k += 1

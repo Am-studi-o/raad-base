@@ -320,9 +320,9 @@ func _lighting() -> void:
 	env.ambient_light_color = Color(0.24, 0.31, 0.48)
 	## 0.10 put half the frame at 23/255 - a black screen on a phone in daylight. 0.24 keeps the
 	## night cold and the stone unlit, but leaves the frame readable.
-	env.ambient_light_energy = 0.24
+	env.ambient_light_energy = 0.35
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.05
+	env.tonemap_exposure = 1.80
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.20
 	env.adjustment_saturation = 0.72

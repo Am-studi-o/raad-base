@@ -5,7 +5,7 @@ extends Node
 ## Six on a desktop, four on a phone: every burning torch is a shadowless point light, and the
 ## fragment cost of a point light is what the Mali pays for, not the flame particles.
 const LIMIT := 4
-const LIMIT_DESKTOP := 6
+const LIMIT_DESKTOP := 8
 
 var camera: Camera3D
 var limit := LIMIT

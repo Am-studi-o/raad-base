@@ -67,13 +67,17 @@ func _physics_process(_delta: float) -> void:
 		if hit_reporting_node == null or not is_instance_valid(hit_reporting_node) or current_health <= 0.0:
 			health_bar_control.hide()
 			return
-		_place_bar()
-		health_bar_control.show()
+		if _place_bar():
+			health_bar_control.show()
+		else:
+			health_bar_control.hide()
 	elif _bar_mode == -1:
 		health_bar_control.hide()
 	elif show_timer != null and show_timer.time_left > 0.0:
-		_place_bar()
-		health_bar_control.show()
+		if _place_bar():
+			health_bar_control.show()
+		else:
+			health_bar_control.hide()
 	else:
 		health_bar_control.hide()
 
@@ -125,8 +129,7 @@ func set_bar_visible(on: bool) -> void:
 	_bar_mode = 1 if on else -1
 	if health_bar_control == null:
 		return
-	if on:
-		_place_bar()
+	if on and _place_bar():
 		health_bar_control.show()
 	else:
 		health_bar_control.hide()
@@ -136,18 +139,24 @@ func reset() -> void:
 	current_health = total_health
 	health_updated.emit(current_health)
 
-func _place_bar() -> void:
+## Returns true only when the bar was actually placed on a live host in front of the lens. A bar
+## that could not be placed must not be shown at all: the Control keeps whatever position it was
+## last given, so showing it blind drew a red stripe across the middle of the screen with nothing
+## under it.
+func _place_bar() -> bool:
 	if health_bar_control == null or hit_reporting_node == null:
-		return
+		return false
 	if not is_instance_valid(hit_reporting_node) or current_health <= 0.0:
 		health_bar_control.hide()
-		return
+		return false
 	var host := hit_reporting_node as Node3D
 	if host == null:
-		return
+		health_bar_control.hide()
+		return false
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
-		return
+		health_bar_control.hide()
+		return false
 	## The bar is centred on the body's visual centre, not on the node origin: the crow's origin sits
 	## about a third of a metre off the middle of the mesh, which slid the bar 20 px left of the head.
 	## Measured once: walking the mesh tree and its bounding boxes every frame for every enemy is a
@@ -159,7 +168,7 @@ func _place_bar() -> void:
 	## a red stripe floating across the touch buttons with nothing under it.
 	if cam.is_position_behind(world):
 		health_bar_control.hide()
-		return
+		return false
 	var space := host.get_world_3d().direct_space_state
 	if space != null:
 		var q := PhysicsRayQueryParameters3D.create(cam.global_position, world)
@@ -168,24 +177,24 @@ func _place_bar() -> void:
 			q.exclude = [(host as CollisionObject3D).get_rid()]
 		if not space.intersect_ray(q).is_empty():
 			health_bar_control.hide()
-			return
+			return false
 	var screenspace := cam.unproject_position(world)
 	var vp := get_viewport().get_visible_rect().size
 	## An enemy off the side of the frame has no bar: clamping it to the edge drew half a stripe
 	## with nothing under it, which reads as a glitch rather than as a warning.
 	if screenspace.x < 0.0 or screenspace.x > vp.x:
 		health_bar_control.hide()
-		return
+		return false
 	## The right-hand column is the touch buttons: it starts at about 79% of the width (308 px of
 	## 390), and the bar must stop 12 px short of it, plus its own half width. The top strip is the
 	## hero's own bar, so a bar that would land on it is not drawn at all.
 	var right_edge_limit: float = vp.x * 0.79 - 12.0
 	if screenspace.y < 56.0 or screenspace.y > vp.y * 0.82:
 		health_bar_control.hide()
-		return
+		return false
 	screenspace.x = clampf(screenspace.x, 56.0, right_edge_limit - 52.0)
 	health_bar_control.position = screenspace
-	health_bar_control.show()
+	return true
 
 func _on_show_timer_timeout() -> void:
 	if _bar_mode == 1:
