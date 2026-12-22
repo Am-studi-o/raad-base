@@ -1734,7 +1734,7 @@ bones/56/scale = Vector3(0.988385, 0.99634, 1.01638)
 bones/57/rotation = Quaternion(6.11311e-05, 1, -0.000293672, 3.63251e-05)
 bones/57/scale = Vector3(1.00022, 0.999735, 1.00005)
 
-[node name="AnimationPlayer" parent="knight_manny" index="1"]
+[node name="AnimationPlayer" type="AnimationPlayer" parent="knight_manny"]
 libraries = {
 "": SubResource("AnimationLibrary_7otn8"),
 "MeleeLib": ExtResource("3_8tvpy")
