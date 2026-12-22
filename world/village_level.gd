@@ -354,11 +354,18 @@ func _diag_enemy(e: Node3D) -> void:
 	var p := e.global_position
 	var meshes := e.find_children("*", "MeshInstance3D", true, false).size()
 	var space := get_world_3d().direct_space_state
-	var ground := "none"
-	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, p.y + 20.0, p.z), Vector3(p.x, p.y - 5.0, p.z))
+	## floor: the first surface under the feet. above: the topmost surface over the head, which is
+	## what a ray from +20 m finds and what an awning, a roof or a stall top looks like.
+	var floor_y := "none"
+	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, p.y + 0.6, p.z), Vector3(p.x, p.y - 1.0, p.z))
 	var hit := space.intersect_ray(q)
 	if not hit.is_empty():
-		ground = "%.2f" % hit.position.y
+		floor_y = "%.2f/%s" % [hit.position.y, str(hit.collider.name)]
+	var above := "none"
+	var qa := PhysicsRayQueryParameters3D.create(Vector3(p.x, p.y + 20.0, p.z), Vector3(p.x, p.y - 5.0, p.z))
+	var ha := space.intersect_ray(qa)
+	if not ha.is_empty():
+		above = "%.2f/%s" % [ha.position.y, str(ha.collider.name)]
 	var blocked := "clear"
 	var cam := player.find_child("Camera3D", true, false)
 	if cam:
@@ -369,7 +376,7 @@ func _diag_enemy(e: Node3D) -> void:
 		var h2 := space.intersect_ray(q2)
 		if not h2.is_empty():
 			blocked = "%s at %.1f m" % [str(h2.collider.name), c.global_position.distance_to(h2.position)]
-	var line := "[ENEMY-DIAG] pos=%s y=%.2f ground=%s meshes=%d cam_block=%s cam=%s" % [str(p), p.y, ground, meshes, blocked, "yes" if cam else "no"]
+	var line := "[ENEMY-DIAG] pos=%s y=%.2f floor=%s above=%s meshes=%d cam_block=%s cam=%s" % [str(p), p.y, floor_y, above, meshes, blocked, "yes" if cam else "no"]
 	print(line)
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("window.__enemy=%s" % JSON.stringify(line), true)
@@ -415,18 +422,93 @@ func _spawn_enemies() -> void:
 			e.default_target = player
 	## One enemy on the camera's own axis, close enough that a portrait frame cannot miss it: at
 	## 390x844 the horizontal field is about 39 degrees, so anything past +-1.4 m of the axis at
-	## 4 m falls outside the picture. Placed from the player's forward vector, not from a guess at
-	## which way the street runs.
-	var fwd := -player.global_transform.basis.z
-	var spot := player.global_position + fwd * 7.0
+	## 4 m falls outside the picture. The spot is picked from the camera itself (see
+	## _place_front_enemy): 7 to 9 m down its axis, nudged sideways until the line of sight is
+	## clear, because the hero spawns beside a market stand and the stand sat between the lens and
+	## the old spot.
 	var front := ENEMY_SCENE.instantiate()
 	front.name = "EnemyFront"
 	group.add_child(front)
-	front.global_position = Vector3(spot.x, player.global_position.y + 0.2, spot.z)
-	front.rotation.y = player.rotation.y + PI
 	if "default_target" in front:
 		front.default_target = player
-	get_tree().create_timer(1.0).timeout.connect(func(): _diag_enemy(front))
+	_place_front_enemy(front)
+
+
+## Stands the front enemy on the ground where the camera can actually see it. The camera is a
+## spring arm behind the hero, so a spot 7 m down the hero's own forward vector can still be behind
+## a stall; this tries 8, 7 and 9 m down the camera axis and a few sideways offsets, and takes the
+## first spot that has the ground under it, room for a body and nothing between it and the lens.
+func _place_front_enemy(e: Node3D) -> void:
+	## The spring arm has not settled on the first frame, so place once it has.
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var exclude: Array[RID] = []
+	if player is CollisionObject3D:
+		exclude.append((player as CollisionObject3D).get_rid())
+	if e is CollisionObject3D:
+		exclude.append((e as CollisionObject3D).get_rid())
+	var space := get_world_3d().direct_space_state
+	var cam := player.find_child("Camera3D", true, false) as Camera3D
+	var axis := -player.global_transform.basis.z
+	if cam:
+		axis = -cam.global_transform.basis.z
+	axis.y = 0.0
+	axis = axis.normalized()
+	var side := Vector3(-axis.z, 0.0, axis.x)
+	var origin := cam.global_position if cam else player.global_position
+	var picked := Vector3.ZERO
+	var note := "none"
+	for d in [8.0, 7.0, 9.0]:
+		for off in [0.0, 0.8, -0.8, 1.4, -1.4]:
+			var p := origin + axis * d + side * off
+			var probe: Dictionary = _spot_clear(space, origin, p, exclude)
+			if probe["ok"]:
+				picked = Vector3(p.x, float(probe["floor"]) + 0.05, p.z)
+				note = "d=%.1f off=%.1f" % [d, off]
+				break
+			note = "%s (d=%.1f off=%.1f)" % [probe["why"], d, off]
+		if note.begins_with("d="):
+			break
+	if picked == Vector3.ZERO:
+		## Nothing passed: keep the enemy in play on the axis and let the diag say why.
+		picked = Vector3(origin.x, 0.05, origin.z) + axis * 8.0
+		note = "fallback: " + note
+	e.global_position = picked
+	e.rotation.y = atan2(player.global_position.x - picked.x, player.global_position.z - picked.z)
+	print("[VILLAGE] EnemyFront at %s (%s) cam=%s" % [str(picked), note, str(origin)])
+	await get_tree().physics_frame
+	_diag_enemy(e)
+
+
+## Can an enemy stand at p and be seen from origin? Returns {ok, floor, why}. The floor comes from
+## the first surface under the feet, so the body is stood on the ground rather than at a fixed y.
+func _spot_clear(space: PhysicsDirectSpaceState3D, origin: Vector3, p: Vector3, exclude: Array[RID]) -> Dictionary:
+	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, p.y + 0.6, p.z), Vector3(p.x, p.y - 1.0, p.z))
+	q.exclude = exclude
+	var hit := space.intersect_ray(q)
+	if hit.is_empty():
+		return {"ok": false, "floor": 0.0, "why": "no floor"}
+	if str(hit.collider.name) != "GroundBody":
+		return {"ok": false, "floor": 0.0, "why": "on " + str(hit.collider.name)}
+	var floor_y: float = hit.position.y
+	## room for a body: a box the size of the enemy must not sit inside a cart, a stall or a wall
+	var box := BoxShape3D.new()
+	box.size = Vector3(0.7, 1.7, 0.7)
+	var shape := PhysicsShapeQueryParameters3D.new()
+	shape.shape = box
+	shape.transform = Transform3D(Basis(), Vector3(p.x, floor_y + 0.9, p.z))
+	shape.exclude = exclude
+	for r in space.intersect_shape(shape, 4):
+		var nm := str(r.collider.name)
+		if nm != "GroundBody":
+			return {"ok": false, "floor": floor_y, "why": "room: " + nm}
+	## and a clear line from the lens to the head
+	var q2 := PhysicsRayQueryParameters3D.create(origin, Vector3(p.x, floor_y + 1.0, p.z))
+	q2.exclude = exclude
+	var h2 := space.intersect_ray(q2)
+	if not h2.is_empty():
+		return {"ok": false, "floor": floor_y, "why": "sight: " + str(h2.collider.name)}
+	return {"ok": true, "floor": floor_y, "why": "clear"}
 
 
 # ------------------------------------------------------------------ shots
