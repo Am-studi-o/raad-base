@@ -113,7 +113,7 @@ func _publish_state() -> void:
 		var hs = player.get("health_system")
 		if hs != null:
 			hp = int(hs.get("current_health"))
-	var enemies := get_tree().get_nodes_in_group("enemy").size()
+	var enemies := get_tree().get_nodes_in_group("targets").size()
 	var st := {"hp": hp, "x": snappedf(pos.x, 0.01), "y": snappedf(pos.y, 0.01), "z": snappedf(pos.z, 0.01), "enemies": enemies}
 	JavaScriptBridge.eval("window.__RAAD=%s" % JSON.stringify(st), true)
 
