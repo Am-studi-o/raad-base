@@ -555,11 +555,13 @@ const PBR := {
 	"Wood_Light": ["dark_planks", 2.2],
 	"Wood_Side": ["dark_planks", 2.2],
 	"Beige": ["plastered_wall_02", 2.4],
-	"RoofTiles": ["clay_roof_tiles", 3.4],
+	## The kit paints every roof terracotta, and a warm roof over a cold street is the loudest
+	## storybook cue in the frame. They are slate now: the same silhouette, none of the warmth.
+	"RoofTiles": ["roof_slates_02", 1.6],
 	# the other kit models use their own names: without these the houses that fill the frame kept
 	# the cartoon cream and salmon, and only the models with Stone/Wood/RoofTiles got the pass
-	"RoofTiles_Red": ["clay_roof_tiles", 3.4],
-	"DarkRed": ["clay_roof_tiles", 3.4],
+	"RoofTiles_Red": ["roof_slates_02", 1.6],
+	"DarkRed": ["roof_slates_02", 1.6],
 	"Plaster": ["plastered_wall_02", 2.4],
 	"Walls": ["plastered_wall_02", 2.4],
 	"LightYellow": ["plastered_wall_02", 2.4],
@@ -575,13 +577,15 @@ const PBR_SETS := {
 	"castle_wall_slates": [0.40, 0.70, 0.95, 1.0, Color(1, 1, 1)],
 	"stone_wall_04": [0.59, 0.68, 0.92, 1.0, Color(1, 1, 1)],
 	"clay_roof_tiles": [0.20, 0.60, 0.88, 1.0, Color(1.25, 1.10, 0.95), 0.85],
-	"roof_slates_02": [0.33, 0.45, 0.80, 1.0, Color(0.95, 0.98, 1.05)],
+	"roof_slates_02": [0.33, 0.45, 0.80, 1.0, Color(0.62, 0.68, 0.80), 0.55],
 	"dark_planks": [0.50, 0.55, 0.85, 1.0, Color(1, 1, 1)],
 	"medieval_wood": [0.50, 0.60, 0.88, 1.0, Color(1.10, 1.05, 1.00)],
 	"reed_roof_04": [0.40, 0.85, 1.00, 1.0, Color(1, 1, 1)],
 	"thatch_roof_angled": [1.85, 0.85, 1.00, 1.0, Color(1, 1, 1)],
 	"cobblestone_floor_04": [0.67, 0.60, 0.92, 1.0, Color(1, 1, 1)],
-	"plastered_wall_02": [0.45, 0.80, 0.96, 0.7, Color(1, 1, 1)],
+	## Was a bright white limewash: on a night street it read as a lit sheet of paper. Weathered
+	## grey-brown plaster is what the same walls look like after a winter.
+	"plastered_wall_02": [0.45, 0.80, 0.96, 0.7, Color(0.40, 0.41, 0.45)],
 	"beige_wall_001": [0.33, 0.80, 0.96, 1.0, Color(1, 1, 1)],
 	"rusty_metal_04": [0.50, 0.45, 0.85, 1.0, Color(1, 1, 1)],
 }

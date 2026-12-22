@@ -299,53 +299,63 @@ func _lighting() -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var mat := ProceduralSkyMaterial.new()
-	mat.sky_top_color = Color(0.03, 0.045, 0.09)
-	mat.sky_horizon_color = Color(0.10, 0.11, 0.16)
-	mat.ground_bottom_color = Color(0.02, 0.02, 0.03)
-	mat.ground_horizon_color = Color(0.07, 0.08, 0.11)
+	mat.sky_top_color = Color(0.012, 0.016, 0.030)
+	mat.sky_horizon_color = Color(0.040, 0.048, 0.072)
+	mat.ground_bottom_color = Color(0.006, 0.007, 0.010)
+	mat.ground_horizon_color = Color(0.026, 0.030, 0.042)
 	mat.sun_angle_max = 0.0
 	sky.sky_material = mat
 	env.sky = sky
+	## The ambient is the whole mood, and it was the reason the level read as an overcast afternoon
+	## with a night sky painted on it. It used to be a near-white colour at 0.74 energy: ambient is
+	## not a light pass, it is a flat value added to every surface from every direction at once, so
+	## stone, timber, cloth and hero all landed on the same brightness and nothing cast anything.
+	## A frame lit that way cannot look like a dark fantasy even when the sky is black. Ambient is
+	## now a cold 0.10: enough to keep a wall out of pure black, not enough to model anything. The
+	## modelling belongs to the moon (one direction, hard shadow) and to the fires (warm, close, and
+	## the only bright thing in the street).
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	## Cold ambient on purpose: with the torch lights gone the level read as a warm studio lamp. A
-	## cold 6500K ambient puts the stone back on the cold side of the frame, so the fire cards and
-	## the hero's key stay the only warm thing in it. Costs nothing: ambient is not a light pass.
-	env.ambient_light_color = Color(0.80, 0.74, 0.70)
-	env.ambient_light_energy = 0.74
+	env.ambient_light_color = Color(0.24, 0.31, 0.48)
+	env.ambient_light_energy = 0.10
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 0.86
+	env.tonemap_exposure = 1.05
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.12
-	env.adjustment_saturation = 0.82
+	env.adjustment_contrast = 1.20
+	env.adjustment_saturation = 0.72
 	env.glow_enabled = true
-	env.glow_intensity = 0.15
-	env.glow_bloom = 0.02
-	## Depth fog that only touches the far end of the street: a colour just lighter than the sky,
-	## starting 70 m out and finishing at 240. The previous fog was dense enough to grey half the
-	## frame; with it off the village read as black instead. This is the middle: it separates the
-	## far houses from the night without washing the near ones out.
+	env.glow_intensity = 0.30
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 0.90
+	## Depth fog pulled in close: the far end of the street dissolves before its geometry ends, so
+	## the village reads as a few metres of lit street inside a much larger dark. It is also the
+	## cheapest depth cue there is. Sky is left out of it, or the fog greys the night above the
+	## rooftops and the frame goes flat again.
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = Color(0.21, 0.24, 0.31)
-	env.fog_depth_begin = 45.0
-	env.fog_depth_end = 210.0
-	env.fog_depth_curve = 1.2
-	env.fog_density = 0.0040
+	env.fog_light_color = Color(0.085, 0.100, 0.140)
+	env.fog_sky_affect = 0.0
+	env.fog_depth_begin = 9.0
+	env.fog_depth_end = 105.0
+	env.fog_depth_curve = 1.7
+	env.fog_density = 0.0060
 	var we := WorldEnvironment.new()
 	we.name = "WorldEnvironment"
 	we.environment = env
 	add_child(we)
 
+	## One key light for the whole level, raking down the street at about 20 degrees above the
+	## horizon: long shadows across the paving, the near faces of the houses in shadow and their
+	## far edges catching the cold. That single direction is what the ambient used to take away.
 	var moon := DirectionalLight3D.new()
 	moon.name = "Moon"
-	moon.light_color = Color(0.55, 0.62, 0.85)
-	moon.light_energy = 0.46
-	moon.rotation = Vector3(deg_to_rad(-12.0), deg_to_rad(-40.0), 0.0)
+	moon.light_color = Color(0.60, 0.68, 0.92)
+	moon.light_energy = 1.25
+	moon.rotation = Vector3(deg_to_rad(-20.0), deg_to_rad(-40.0), 0.0)
 	moon.shadow_enabled = true
 	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	moon.shadow_blur = 1.2
+	moon.shadow_blur = 1.6
 	moon.shadow_bias = 0.04
-	moon.directional_shadow_max_distance = 80.0
+	moon.directional_shadow_max_distance = 90.0
 	add_child(moon)
 
 	## Fill and rim used to sit here. On the web the renderer is GL Compatibility: every light is a
@@ -521,33 +531,97 @@ func _shadow_budget() -> void:
 	print("[VILLAGE] shadow casters dropped=%d" % off)
 
 
+## The kit houses ship with flat vertex colours and no textures at all: "Beige" is a cream
+## (0.62, 0.60, 0.47) and "RoofTiles_Red" a terracotta. That is why the village reads as a toy set
+## of painted blocks whatever the lighting does. Each kit material is mapped onto a Poly Haven PBR
+## set that is already in assets/tex (CC0) and sampled world-triplanar, so the walls get stone
+## coursing, the timber gets grain and the roofs get slate - without touching the kit's geometry,
+## its UVs or its files.
+const KIT_TEX := {
+	## walls and towers: coursed stone, the material the whole village is built of
+	"beige": "old_stone_wall",
+	"plaster": "old_stone_wall",
+	"walls": "old_stone_wall",
+	"white": "old_stone_wall",
+	"lightyellow": "old_stone_wall",
+	"stone": "old_stone_wall",
+	"stone_dark": "old_stone_wall",
+	"stone_light": "old_stone_wall",
+	"grey": "old_stone_wall",
+	"darkgrey": "old_stone_wall",
+	"tower": "old_stone_wall",
+	"tower_dark": "old_stone_wall",
+	## timber
+	"wood": "wood_planks_dirt",
+	"wood_light": "wood_planks_dirt",
+	"wood_side": "wood_planks_dirt",
+	"darkwood": "wood_planks_dirt",
+	"brown": "wood_planks_dirt",
+	## roofs: the kit paints them terracotta ("Main", "BrickRed", "RoofTiles_Red"), which is the
+	## single warmest mass in the frame. They become dark slate.
+	"rooftiles": "cobblestone_05",
+	"rooftiles_red": "cobblestone_05",
+	"main": "cobblestone_05",
+	"brickred": "cobblestone_05",
+}
+## Roofs get a tighter sample than walls: a slate is a hand's width, a wall course is a forearm.
+const KIT_ROOF_SCALE := 1.7
+
 ## Two material passes over the village, aimed by name and by what the material is:
 ## 1. A prop whose material has no texture and a bright albedo is a placeholder: under moonlight it
 ##    reads as paper litter on the ground. Those get pulled down to a night value.
 ## 2. Every tree gets a rim, near or far, so the ones beyond the light do not read as black holes.
 func _fix_materials() -> void:
 	var stack: Array = [self]
-	var pale := 0
-	var trees := 0
-	var blank := 0
-	var blue := 0
 	## One adjusted material per source material, not one per surface. This pass used to duplicate
 	## every material of every mesh in the village, so two hundred boxes built from the same wall
 	## material became two hundred different materials: in GL Compatibility that is two hundred
 	## shader states to switch between every frame, and it cost more than the geometry did.
 	var cache := {}
 	var plain: StandardMaterial3D = null
+	var pale := 0
+	var trees := 0
+	var blank := 0
+	var blue := 0
+	var stoned := 0
+	var kit := 0
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
 		for c in n.get_children():
 			stack.append(c)
-		var mi := n as MeshInstance3D
-		if mi == null or mi.mesh == null:
-			continue
 		if n.is_queued_for_deletion():
 			continue
 		var nm := String(n.name).to_lower()
 		if nm.contains("flame") or nm.contains("fire") or nm.contains("glow") or nm.contains("torch") or nm.contains("lantern"):
+			continue
+		var is_tree := nm.contains("tree")
+		var is_water := nm.contains("water")
+		var mi := n as MeshInstance3D
+		## Most of the village is batched into MultiMeshes before this pass runs (five draw calls
+		## instead of eight hundred), and a batched node is a MultiMeshInstance3D carrying ONE
+		## material override for all of its instances. It has no per-surface override at all, so the
+		## pass used to skip it entirely: the cream plaster, the salmon tiles and the timber on the
+		## batched houses came through untouched, which is why the village kept its sunny palette
+		## under a black sky. Same tone rule, one material for the whole batch.
+		var mmi := n as MultiMeshInstance3D
+		if mmi != null:
+			var src_mm := mmi.material_override as StandardMaterial3D
+			if src_mm == null:
+				continue
+			var key_mm := "mm%d" % src_mm.get_instance_id()
+			var dm: StandardMaterial3D = cache.get(key_mm)
+			if dm == null:
+				dm = src_mm.duplicate() as StandardMaterial3D
+				if dm == null or dm.emission_enabled:
+					continue
+				if dm.albedo_texture != null and not is_water and not is_tree:
+					dm.albedo_color = dm.albedo_color * Color(0.50, 0.53, 0.58)
+					dm.roughness = maxf(dm.roughness, 0.92)
+					stoned += 1
+				cache[key_mm] = dm
+			mmi.material_override = dm
+			continue
+		if mi == null or mi.mesh == null:
 			continue
 		for i in mi.mesh.get_surface_count():
 			var m := mi.get_active_material(i) as StandardMaterial3D
@@ -563,8 +637,23 @@ func _fix_materials() -> void:
 					mi.set_surface_override_material(i, plain)
 					blank += 1
 				continue
-			var is_tree := nm.contains("tree")
-			var is_water := nm.contains("water")
+			var kit_name := String(m.resource_name).to_lower()
+			var kit_id: String = KIT_TEX.get(kit_name, "")
+			if kit_id != "":
+				var km := RaadBuildings.pbr_world(kit_id).duplicate() as StandardMaterial3D
+				if km != null:
+					if kit_id == "cobblestone_05":
+						## A slate, not a terracotta: tighter sample, and dark enough that the roof
+						## reads as a silhouette with a few cold highlights instead of a warm mass.
+						km.uv1_scale = Vector3(KIT_ROOF_SCALE, KIT_ROOF_SCALE, KIT_ROOF_SCALE)
+						km.albedo_color = km.albedo_color * Color(0.34, 0.36, 0.42)
+					elif kit_name == "beige" or kit_name == "plaster" or kit_name == "lightyellow":
+						km.albedo_color = km.albedo_color * Color(0.72, 0.74, 0.78)
+					km.roughness = 1.0
+					km.metallic = 0.0
+					mi.set_surface_override_material(i, km)
+					kit += 1
+					continue
 			var key := "%d|%s" % [m.get_instance_id(), "t" if is_tree else "-"]
 			var d: StandardMaterial3D = cache.get(key)
 			if d == null:
@@ -587,6 +676,15 @@ func _fix_materials() -> void:
 					d.roughness = maxf(d.roughness, 0.95)
 					d.metallic = 0.0
 					blue += 1
+				## A textured surface is the one case the pass above cannot see: its albedo is white
+				## and the colour lives in the texture, so cream plaster and salmon tiles came through
+				## untouched. Every textured stone/wood/plaster surface is multiplied by a cold, dark
+				## factor: plaster reads as weathered grey stone, tiles as dark slate, and the frame
+				## leaves the warm half of the palette to the fires.
+				if d.albedo_texture != null and not is_water and not is_tree:
+					d.albedo_color = d.albedo_color * Color(0.50, 0.53, 0.58)
+					d.roughness = maxf(d.roughness, 0.92)
+					stoned += 1
 				if is_tree:
 					d.rim_enabled = true
 					d.rim = 0.85
@@ -594,7 +692,7 @@ func _fix_materials() -> void:
 					trees += 1
 				cache[key] = d
 			mi.set_surface_override_material(i, d)
-	print("[VILLAGE] pale_surfaces_darkened=%d tree_surfaces_rimmed=%d blank_surfaces_filled=%d blue_placeholders_stoned=%d" % [pale, trees, blank, blue])
+	print("[VILLAGE] pale_surfaces_darkened=%d tree_surfaces_rimmed=%d blank_surfaces_filled=%d blue_placeholders_stoned=%d textured_surfaces_cooled=%d kit_surfaces_textured=%d" % [pale, trees, blank, blue, stoned, kit])
 
 
 ## The base's placeholder hero is a cartoon character. Until the retargeted hero lands this pulls

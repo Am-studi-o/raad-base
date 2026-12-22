@@ -7,6 +7,13 @@ extends RefCounted
 
 const TEX_DIR := "res://assets/tex/"
 
+## Every Poly Haven set was shot for a daylight archviz scene: the cobbles are warm sand, the
+## plaster is cream, the tiles are terracotta. Under a black sky and a cold moon that palette is
+## the loudest "sunny village" cue left in the frame, and no amount of lighting fixes a warm albedo.
+## One cold multiply, in the one place every set is built, puts the whole village on the night side
+## of the palette and leaves the warm half of it to the fires.
+const NIGHT_TINT := Color(0.50, 0.54, 0.60)
+
 static var _cache := {}
 
 
@@ -30,6 +37,7 @@ static func pbr(id: String, uv: Vector2) -> StandardMaterial3D:
 	m.uv1_triplanar = false
 	m.roughness = 1.0
 	m.metallic = 0.0
+	m.albedo_color = NIGHT_TINT
 	_cache[key] = m
 	return m
 
@@ -57,6 +65,7 @@ static func pbr_world(id: String) -> StandardMaterial3D:
 	m.uv1_scale = Vector3(0.45, 0.45, 0.45)
 	m.roughness = 1.0
 	m.metallic = 0.0
+	m.albedo_color = NIGHT_TINT
 	m.set_meta("tex_id", id)
 	_cache[key] = m
 	return m
