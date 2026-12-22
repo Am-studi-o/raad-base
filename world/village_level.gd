@@ -768,6 +768,37 @@ const HERO_TINT := {
 }
 
 
+## The shield ships with a colour map, a normal map and an ORM map, and the imported material only
+## carried the colour: a flat disc with no surface, and the brightest thing in a night frame. The
+## three maps go back on, and the albedo comes down thirty per cent so it stops catching the eye.
+const SHIELD_TEX := {
+	"albedo": "res://assets/weapons/RAAD_KiteShield_LOD1__tex_kite-shield_lod1_color.png",
+	"normal": "res://assets/weapons/RAAD_KiteShield_LOD1__tex_kite-shield_lod1_normal.png",
+	"orm": "res://assets/weapons/RAAD_KiteShield_LOD1__tex_kite-shield_lod1_orm.png",
+}
+const SHIELD_ALBEDO := Color(0.70, 0.70, 0.70)
+
+
+func _shield_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	var albedo := load(SHIELD_TEX["albedo"]) as Texture2D
+	var nrm := load(SHIELD_TEX["normal"]) as Texture2D
+	var orm := load(SHIELD_TEX["orm"]) as Texture2D
+	m.albedo_texture = albedo
+	m.albedo_color = SHIELD_ALBEDO
+	if nrm != null:
+		m.normal_enabled = true
+		m.normal_texture = nrm
+		m.normal_scale = 1.0
+	if orm != null and "orm_texture" in m:
+		m.set("orm_texture", orm)
+	else:
+		m.roughness = 0.62
+		m.metallic = 0.35
+	m.metallic_specular = 0.35
+	return m
+
+
 func _dress_hero() -> void:
 	var stack: Array = [player]
 	var done := 0
@@ -778,7 +809,12 @@ func _dress_hero() -> void:
 		var mi := n as MeshInstance3D
 		if mi == null or mi.mesh == null:
 			continue
+		var is_shield := str(mi.name).to_lower().contains("shield") or str(mi.mesh.resource_path).contains("KiteShield")
 		for i in mi.mesh.get_surface_count():
+			if is_shield:
+				mi.set_surface_override_material(i, _shield_material())
+				done += 1
+				continue
 			var src := mi.get_active_material(i) as StandardMaterial3D
 			if src == null:
 				continue
