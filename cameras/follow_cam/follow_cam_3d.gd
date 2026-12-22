@@ -69,7 +69,7 @@ func _apply_framing() -> void:
 			## enemy's only clear spot in the world lands behind the touch buttons. Moving the
 			## frame left by the shoulder puts him in open screen instead.
 			camera_3d.h_offset = portrait_h_offset
-	print("[CAM] vp=%s aspect=%.2f spring=%.2f hit=%.2f h_off=%.2f v_off=%.2f fov=%.1f" % [str(vp_size), aspect, spring_length, get_hit_length(), camera_3d.h_offset if camera_3d else -1.0, vertical_offset, camera_3d.fov if camera_3d else -1.0])
+	print("[CAM] vp=%s aspect=%.2f spring=%.2f arm=%.2f h_off=%.2f v_off=%.2f fov=%.1f" % [str(vp_size), aspect, spring_length, _arm_length, camera_3d.h_offset if camera_3d else -1.0, vertical_offset, camera_3d.fov if camera_3d else -1.0])
 
 func _ready():
 	## The arm collides with the world again: with no collision the camera walked straight through
@@ -80,7 +80,9 @@ func _ready():
 	shape = null
 	margin = 0.2
 	if follow_target is CollisionObject3D:
-		add_excluded_object((follow_target as CollisionObject3D).get_rid())
+		exclude_body((follow_target as CollisionObject3D).get_rid())
+	## Placement is this script's job now (see _place_camera): stop the arm doing it too.
+	set_physics_process_internal(false)
 	## Never request pointer lock here: this runs before any user gesture, which the browser
 	## refuses with NotAllowedError. A mouse-only device gets it on its first click instead.
 	_capture_on_click = not OS.has_feature("web") and not DisplayServer.is_touchscreen_available()
@@ -109,14 +111,48 @@ func _input(event):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	mouse_control(event)
 	
+## Bodies the arm must ignore: the hero (the ray starts inside him) and every enemy (they live on
+## collision layer 1, so one standing behind the hero would pull the camera into his back).
+var _arm_excluded: Array[RID] = []
+var _place_log := 0
+## The arm length this script placed the camera at, so the framing maths below uses a real number
+## even though the arm's own internal process is off.
+var _arm_length : float = 2.0
+
+
+func exclude_body(rid: RID) -> void:
+	_arm_excluded.append(rid)
+
+
 ## The floor the arm may not go under. A corner can still pull the ray in to nothing, and a camera
 ## sitting inside masonry is worse than one clipping a little: keep a body's length of arm.
 @export var min_arm_length : float = 1.5
 
 
-func _process(_delta: float) -> void:
-	if camera_3d != null and camera_3d.position.z < min_arm_length:
-		camera_3d.position.z = min_arm_length
+## The arm places its own child inside its internal process. Anything written afterwards in the same
+## frame is overwritten by it, and anything written before it is overwritten too: measured with the
+## floor at 5.0 m the camera still sat at the hit length, so neither _process nor _notification can
+## enforce a floor. The arm keeps its ray and its properties; this script does the placement.
+func _place_camera() -> void:
+	if camera_3d == null:
+		return
+	var length: float = spring_length
+	if collision_mask != 0 and is_inside_tree():
+		var space := get_world_3d().direct_space_state
+		if space != null:
+			var from: Vector3 = global_position
+			var to: Vector3 = from + global_transform.basis.z * spring_length
+			var q := PhysicsRayQueryParameters3D.create(from, to)
+			q.collision_mask = collision_mask
+			q.exclude = _arm_excluded
+			var hit := space.intersect_ray(q)
+			if not hit.is_empty():
+				length = from.distance_to(hit.position) - margin
+	_arm_length = clampf(length, min_arm_length, spring_length)
+	camera_3d.position = Vector3(0.0, 0.0, _arm_length)
+	if _place_log < 2:
+		_place_log += 1
+		print("[CAM] place length=%.2f min=%.2f spring=%.2f z=%.2f" % [length, min_arm_length, spring_length, camera_3d.position.z])
 
 
 func _physics_process(_delta):
@@ -124,6 +160,7 @@ func _physics_process(_delta):
 	_follow_target(follow_target)
 	_lookat_target()
 	_detect_camera_change()
+	_place_camera()
 	
 ## Normal free camera control
 func mouse_control(_event):
@@ -185,8 +222,8 @@ func _follow_target(new_target):
 			## Portrait: centre the hero instead of shifting him to the left third.
 			_cam_log_frames += 1
 			if _cam_log_frames % 120 == 0:
-				print("[CAM] dist=%.2f spring=%.2f hit=%.2f fov=%.1f" % [camera_3d.global_position.distance_to(new_target.global_position), spring_length, get_hit_length(), camera_3d.fov])
-			camera_3d.h_offset = portrait_h_offset if _portrait else 0.6 * clamp(get_hit_length() / 2.0, 0.0, 1.0) * min(1.0, aspect)
+				print("[CAM] dist=%.2f spring=%.2f arm=%.2f fov=%.1f" % [camera_3d.global_position.distance_to(new_target.global_position), spring_length, _arm_length, camera_3d.fov])
+			camera_3d.h_offset = portrait_h_offset if _portrait else 0.6 * clamp(_arm_length / 2.0, 0.0, 1.0) * min(1.0, aspect)
 
 #### STRAFE / TARGET CAM LOGIC ####
 ## this section ties heavily into using an optional targeting system node.

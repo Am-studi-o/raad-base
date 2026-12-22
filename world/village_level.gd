@@ -654,6 +654,19 @@ func _perf_report() -> void:
 		JavaScriptBridge.eval("window.__perf=%s" % JSON.stringify(line), true)
 
 
+## The camera arm is a ray on collision layer 1, and the enemies live on that layer (5 is 1 + 3),
+## so an enemy standing behind the hero pulls the camera into his back. Every enemy is excluded
+## from the arm instead, and the arm keeps colliding with the village.
+func _exclude_from_camera(e: Node3D) -> void:
+	if not (e is CollisionObject3D):
+		return
+	var fc := get_tree().root.find_child("FollowCam", true, false)
+	if fc == null:
+		return
+	if fc.has_method("exclude_body"):
+		fc.call("exclude_body", (e as CollisionObject3D).get_rid())
+
+
 ## Every enemy gets one camera-side key light: a body that stands in the dark has to read as a
 ## body, and the level's own lighting leaves them at silhouette brightness.
 func _add_enemy_light(e: Node3D) -> void:
@@ -682,6 +695,7 @@ func _spawn_enemies() -> void:
 		if "default_target" in e:
 			e.default_target = player
 		_add_enemy_light(e)
+		_exclude_from_camera(e)
 	## One enemy in front of the hero, close enough that a portrait frame cannot miss it: at
 	## 390x844 the horizontal field is about 39 degrees, so anything past +-1.4 m of the axis at
 	## 4 m falls outside the picture. The default spot needs no physics query at all, because the
@@ -698,6 +712,7 @@ func _spawn_enemies() -> void:
 	front.rotation.y = player.rotation.y + PI
 	if "default_target" in front:
 		front.default_target = player
+	_exclude_from_camera(front)
 	## This one is scenery the player can see from the first frame, not a guard: it holds its spot
 	## at eight metres until the hero walks up to it. With the shared twelve-metre notice range it
 	## charged on spawn and was on top of the hero before the page had settled.
