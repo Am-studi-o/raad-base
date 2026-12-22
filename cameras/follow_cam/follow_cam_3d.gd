@@ -38,6 +38,9 @@ var current_cam_buffer = true
 
 
 func _ready():
+	## The arm collides with street props and shrinks to a few centimetres, which crops the hero.
+	## A fixed arm length is worth more than collision handling in a demo: keep the frame.
+	collision_mask = 0
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			
 	if follow_target.has_signal("strafe_toggled"): ## to avoid hard coding using a SignalSwitch
