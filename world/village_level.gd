@@ -451,9 +451,9 @@ func _refine_front_enemy(e: Node3D) -> void:
 	if space == null:
 		push_error("[VILLAGE] no physics space: the front enemy keeps its default spot")
 		return
+	## Only the enemy itself is excluded from the sight test. The hero is not: a spot directly behind
+	## him is a spot the player cannot see, and that is exactly what the ray has to catch.
 	var exclude: Array[RID] = []
-	if player is CollisionObject3D:
-		exclude.append((player as CollisionObject3D).get_rid())
 	if e is CollisionObject3D:
 		exclude.append((e as CollisionObject3D).get_rid())
 	var axis: Vector3 = -cam.global_transform.basis.z
@@ -462,7 +462,9 @@ func _refine_front_enemy(e: Node3D) -> void:
 	var side := Vector3(-axis.z, 0.0, axis.x)
 	var origin: Vector3 = cam.global_position
 	var distances: Array[float] = [8.0, 7.0, 9.0]
-	var offsets: Array[float] = [0.0, 0.8, -0.8, 1.4, -1.4]
+	## Sideways first: straight down the axis puts the enemy behind the hero, and the hero fills the
+	## middle of a portrait frame.
+	var offsets: Array[float] = [1.4, -1.4, 0.8, -0.8, 0.0]
 	var tries := 0
 	for d in distances:
 		for off in offsets:
