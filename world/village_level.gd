@@ -35,6 +35,7 @@ func _ready() -> void:
 		_build_world()
 		_fix_materials()
 		_shadow_budget()
+		_visibility_budget()
 	_spawn_player()
 	# only the nearest handful of torches burn: a street has a dozen, the GPU pays for four
 	var budget := RaadFireBudget.new()
@@ -132,6 +133,36 @@ func _kill_local_lights() -> void:
 			l.visible = false
 			off += 1
 	print("[VILLAGE] nolights=1: %d local lights off" % off)
+
+
+## Distance culling for the static village. The frame cost here is per object, not per triangle:
+## four hundred and ninety meshes cost the frame about a millisecond each. A prop that is forty
+## metres away at night, behind fog, is not worth one of those milliseconds.
+func _visibility_budget() -> void:
+	var near := 0
+	var far := 0
+	var stack: Array = [village]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var g := n as GeometryInstance3D
+		if g == null or g is MultiMeshInstance3D:
+			continue
+		var size := Vector3.ZERO
+		var mi := g as MeshInstance3D
+		if mi != null and mi.mesh != null:
+			size = mi.mesh.get_aabb().size
+		var tallest := maxf(size.x, maxf(size.y, size.z))
+		if tallest >= 3.0:
+			g.visibility_range_end = 80.0
+			g.visibility_range_end_margin = 12.0
+			far += 1
+		else:
+			g.visibility_range_end = 38.0
+			g.visibility_range_end_margin = 8.0
+			near += 1
+	print("[VILLAGE] visibility: %d props end at 38 m, %d large objects end at 80 m" % [near, far])
 
 
 # ------------------------------------------------------------------ world
