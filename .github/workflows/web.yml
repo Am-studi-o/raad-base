@@ -73,29 +73,15 @@ jobs:
           echo "wasm=$(stat -c%s build/web/index.wasm) pck=$(stat -c%s build/web/index.pck)" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Stamp the build with this commit so a browser cannot serve an old one
+      - name: Mark the page as no-store
         run: |
           set -euo pipefail
           cd build/web
-          SHA="${GITHUB_SHA::7}"
-          # Pages serves index.pck with max-age=600, so a phone can keep an old build for ten
-          # minutes after a deploy. Every sidecar the export produced moves with the commit: the
-          # engine derives their names from "executable" in its config, and guessing which files
-          # exist is how the audio worklet ended up 404ing. index.html is the page and index.js is
-          # the entry point the page loads by name, so those two stay.
-          for f in index.*; do
-            case "$f" in
-              index.html|index.js) continue ;;
-            esac
-            suffix="${f#index.}"
-            mv "$f" "index-${SHA}.${suffix}"
-            sed -i "s|${f}|index-${SHA}.${suffix}|g" index.html
-          done
-          sed -i "s/\"executable\":\"index\"/\"executable\":\"index-${SHA}\"/" index.html
-          grep -q "\"executable\":\"index-${SHA}\"" index.html
-          grep -q "index-${SHA}.pck" index.html
-          grep -q "index-${SHA}.wasm" index.html
-          sed -i 's|<head>|<head>\n<meta http-equiv="cache-control" content="no-store">\n<meta http-equiv="expires" content="0">|' index.html
+          # The pack keeps the name the engine expects. Renaming it broke the loader twice, so the
+          # only cache defence left is on the page itself: index.html is revalidated every time,
+          # and the pack is served with Pages' own ten-minute max-age.
+          sed -i 's|<head>|<head>\n<meta http-equiv="cache-control" content="no-store">|' index.html
+          grep -c 'no-store' index.html
           ls -la
 
       - uses: actions/configure-pages@v5
