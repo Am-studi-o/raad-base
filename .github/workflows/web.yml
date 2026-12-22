@@ -97,45 +97,6 @@ jobs:
           sed -i 's|</body>|<script src="update_check.js"></script></body>|' index.html
           grep -c 'update_check.js' index.html
           ls -la
-          # A build stamp a running page can check without trusting its own cache: version.json is fetched
-          # with cache:'no-store', and a page whose __COMMIT differs offers a reload. Pages serves
-          # index.html with max-age=600, so a user can otherwise sit on a ten-minute-old build and
-          # conclude nothing changed.
-          printf '{"commit":"%s"}' "$GITHUB_SHA" > version.json
-          cat version.json
-          cat > /tmp/update.js <<'JS'
-          (function(){
-            var el=null;
-            function show(v){
-              if(el) return;
-              el=document.createElement('div');
-              el.textContent='New build available - tap to reload';
-              el.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#1b1207;color:#ffe9b8;font:16px/44px sans-serif;text-align:center;cursor:pointer;border-bottom:2px solid #8a2a22';
-              el.onclick=function(){location.replace(location.pathname+'?v='+v);};
-              document.body.appendChild(el);
-            }
-            function check(){
-              fetch('version.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
-                var mine=(window.__COMMIT||'').slice(0,7);
-                var theirs=(j.commit||'').slice(0,7);
-                if(mine&&theirs&&mine!==theirs) show(theirs);
-              }).catch(function(){});
-            }
-            setTimeout(check, 4000);
-            setInterval(check, 60000);
-          })();
-          JS
-          python3 -c "
-          import sys
-          p='index.html'
-          s=open(p).read()
-          js=open('/tmp/update.js').read()
-          s=s.replace('</body>','<script>'+js+'</script></body>') if '</body>' in s else s+'<script>'+js+'</script>'
-          open(p,'w').write(s)
-          "
-          grep -c 'New build available' index.html
-          ls -la
-
       - uses: actions/configure-pages@v5
         with:
           enablement: true
