@@ -18,777 +18,802 @@ var _veg := {}
 ## face and the sword can be judged from the live build.
 var _front_cam := false
 
+
 func _ready() -> void:
- ## ?empty=1 answers one question only: how fast is an empty Godot scene in the same browser
- ## that renders this village at about one frame a second? A camera, one plane, one light.
- var boot := _query()
- if boot.contains("empty=1"):
- _empty_scene()
- return
- ## Two probes that answer "what is slow": the world without enemies, and the level without the
- ## village geometry at all. Same camera, same player, same HUD, so the difference is the cost.
- var skip_world := boot.contains("novillage=1")
- var skip_enemies := boot.contains("noenemies=1")
- _lighting()
- if not skip_world:
- _build_world()
- _fix_materials()
- _shadow_budget()
- _visibility_budget()
- _spawn_player()
- # only the nearest handful of torches burn: a street has a dozen, the GPU pays for four
- var budget := RaadFireBudget.new()
- budget.name = "FireBudget"
- add_child(budget)
- # the hero is the art director's now: the world places him and does not touch his materials
- if not skip_enemies:
- _spawn_enemies()
- _tidy_gui()
- print("[VILLAGE] %s" % str(_summary))
- print("[VILLAGE] veg=%s" % str(_veg))
- if _arg("--diag") != "":
- _diag_bright()
- get_tree().quit(0)
- return
- if OS.get_environment("RAAD_BENCH") != "":
- _bench()
- return
- get_tree().create_timer(4.0).timeout.connect(func(): _perf_report())
- if OS.has_feature("web"):
- var q := String(JavaScriptBridge.eval("window.location.search", true))
- _front_cam = q.contains("cam=front")
- if q.contains("pause=1"):
- ## ?pause=1 freezes the world after the first frames so a test agent can measure the
- ## controls against a frame that does not change by itself.
- await get_tree().create_timer(1.5).timeout
- get_tree().paused = true
- print("[VILLAGE] pause=1: world paused")
- if _front_cam:
- var cam := player.find_child("FollowCam", true, false)
- if cam:
- cam.rotation.y += PI
- print("[VILLAGE] cam=front: turned the follow camera around the hero")
- ## Diagnosis only: ?nolights=1 turns every point and spot light off, leaving the sun, so a frame
- ## rate can be attributed to the lights instead of guessed at.
- if _query().contains("nolights=1"):
- _kill_local_lights()
- ## Diagnosis: the moon casts a four-split shadow map, which means the whole village is drawn four
- ## more times every frame. On a GL Compatibility renderer that is the most expensive thing in the
- ## level and the least visible at night.
- if _query().contains("noshadow=1"):
- for n in find_children("*", "DirectionalLight3D", true, false):
- (n as DirectionalLight3D).shadow_enabled = false
- print("[VILLAGE] noshadow=1: directional shadows off")
- _shot_mode()
- if OS.get_environment("RAAD_PERF") != "":
- _perf_probe()
+	## ?empty=1 answers one question only: how fast is an empty Godot scene in the same browser
+	## that renders this village at about one frame a second? A camera, one plane, one light.
+	var boot := _query()
+	if boot.contains("empty=1"):
+		_empty_scene()
+		return
+	## Two probes that answer "what is slow": the world without enemies, and the level without the
+	## village geometry at all. Same camera, same player, same HUD, so the difference is the cost.
+	var skip_world := boot.contains("novillage=1")
+	var skip_enemies := boot.contains("noenemies=1")
+	_lighting()
+	if not skip_world:
+		_build_world()
+		_fix_materials()
+		_shadow_budget()
+		_visibility_budget()
+	_spawn_player()
+	# only the nearest handful of torches burn: a street has a dozen, the GPU pays for four
+	var budget := RaadFireBudget.new()
+	budget.name = "FireBudget"
+	add_child(budget)
+	# the hero is the art director's now: the world places him and does not touch his materials
+	if not skip_enemies:
+		_spawn_enemies()
+	_tidy_gui()
+	print("[VILLAGE] %s" % str(_summary))
+	print("[VILLAGE] veg=%s" % str(_veg))
+	if _arg("--diag") != "":
+		_diag_bright()
+		get_tree().quit(0)
+		return
+	if OS.get_environment("RAAD_BENCH") != "":
+		_bench()
+		return
+	get_tree().create_timer(4.0).timeout.connect(func(): _perf_report())
+	if OS.has_feature("web"):
+		var q := String(JavaScriptBridge.eval("window.location.search", true))
+		_front_cam = q.contains("cam=front")
+		if q.contains("pause=1"):
+			## ?pause=1 freezes the world after the first frames so a test agent can measure the
+			## controls against a frame that does not change by itself.
+			await get_tree().create_timer(1.5).timeout
+			get_tree().paused = true
+			print("[VILLAGE] pause=1: world paused")
+		if _front_cam:
+			var cam := player.find_child("FollowCam", true, false)
+			if cam:
+				cam.rotation.y += PI
+				print("[VILLAGE] cam=front: turned the follow camera around the hero")
+	## Diagnosis only: ?nolights=1 turns every point and spot light off, leaving the sun, so a frame
+	## rate can be attributed to the lights instead of guessed at.
+	if _query().contains("nolights=1"):
+		_kill_local_lights()
+	## Diagnosis: the moon casts a four-split shadow map, which means the whole village is drawn four
+	## more times every frame. On a GL Compatibility renderer that is the most expensive thing in the
+	## level and the least visible at night.
+	if _query().contains("noshadow=1"):
+		for n in find_children("*", "DirectionalLight3D", true, false):
+			(n as DirectionalLight3D).shadow_enabled = false
+		print("[VILLAGE] noshadow=1: directional shadows off")
+	_shot_mode()
+	if OS.get_environment("RAAD_PERF") != "":
+		_perf_probe()
+
 
 ## The page's query string, or "" outside the web export.
 func _query() -> String:
- if not OS.has_feature("web"):
- return ""
- return String(JavaScriptBridge.eval("window.location.search", true))
+	if not OS.has_feature("web"):
+		return ""
+	return String(JavaScriptBridge.eval("window.location.search", true))
+
 
 ## A deliberately empty scene: the baseline that separates "this browser is slow" from "this level
 ## is heavy". Camera, one plane, one light, nothing else.
 func _empty_scene() -> void:
- var env := Environment.new()
- env.background_mode = Environment.BG_COLOR
- env.background_color = Color(0.20, 0.25, 0.30)
- var we := WorldEnvironment.new()
- we.name = "EmptyEnv"
- we.environment = env
- add_child(we)
- var cam := Camera3D.new()
- cam.name = "EmptyCam"
- cam.position = Vector3(0.0, 3.0, 8.0)
- add_child(cam)
- var plane := PlaneMesh.new()
- plane.size = Vector2(40.0, 40.0)
- var mi := MeshInstance3D.new()
- mi.name = "EmptyPlane"
- mi.mesh = plane
- add_child(mi)
- var sun := DirectionalLight3D.new()
- sun.name = "EmptySun"
- sun.rotation_degrees = Vector3(-50.0, -30.0, 0.0)
- add_child(sun)
- print("[VILLAGE] empty=1: camera, plane and one light only")
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.20, 0.25, 0.30)
+	var we := WorldEnvironment.new()
+	we.name = "EmptyEnv"
+	we.environment = env
+	add_child(we)
+	var cam := Camera3D.new()
+	cam.name = "EmptyCam"
+	cam.position = Vector3(0.0, 3.0, 8.0)
+	add_child(cam)
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(40.0, 40.0)
+	var mi := MeshInstance3D.new()
+	mi.name = "EmptyPlane"
+	mi.mesh = plane
+	add_child(mi)
+	var sun := DirectionalLight3D.new()
+	sun.name = "EmptySun"
+	sun.rotation_degrees = Vector3(-50.0, -30.0, 0.0)
+	add_child(sun)
+	print("[VILLAGE] empty=1: camera, plane and one light only")
+
 
 ## Turns off every OmniLight3D and SpotLight3D in the level. The sun stays: a scene with no light at
 ## all measures the shadow pass instead of the light count.
 func _kill_local_lights() -> void:
- var off := 0
- var stack: Array = [self]
- while not stack.is_empty():
- var n: Node = stack.pop_back()
- for c in n.get_children():
- stack.append(c)
- if n is OmniLight3D or n is SpotLight3D:
- var l := n as Light3D
- l.visible = false
- off += 1
- print("[VILLAGE] nolights=1: %d local lights off" % off)
+	var off := 0
+	var stack: Array = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is OmniLight3D or n is SpotLight3D:
+			var l := n as Light3D
+			l.visible = false
+			off += 1
+	print("[VILLAGE] nolights=1: %d local lights off" % off)
+
 
 ## Distance culling for the static village. The frame cost here is per object, not per triangle:
 ## four hundred and ninety meshes cost the frame about a millisecond each. A prop that is forty
 ## metres away at night, behind fog, is not worth one of those milliseconds.
 func _visibility_budget() -> void:
- var near := 0
- var far := 0
- var stack: Array = [village]
- while not stack.is_empty():
- var n: Node = stack.pop_back()
- for c in n.get_children():
- stack.append(c)
- var g := n as GeometryInstance3D
- if g == null or g is MultiMeshInstance3D:
- continue
- var size := Vector3.ZERO
- var mi := g as MeshInstance3D
- if mi != null and mi.mesh != null:
- size = mi.mesh.get_aabb().size
- var tallest := maxf(size.x, maxf(size.y, size.z))
- if tallest >= 3.0:
- g.visibility_range_end = 80.0
- g.visibility_range_end_margin = 12.0
- far += 1
- else:
- g.visibility_range_end = 38.0
- g.visibility_range_end_margin = 8.0
- near += 1
- print("[VILLAGE] visibility: %d props end at 38 m, %d large objects end at 80 m" % [near, far])
+	var near := 0
+	var far := 0
+	var stack: Array = [village]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var g := n as GeometryInstance3D
+		if g == null or g is MultiMeshInstance3D:
+			continue
+		var size := Vector3.ZERO
+		var mi := g as MeshInstance3D
+		if mi != null and mi.mesh != null:
+			size = mi.mesh.get_aabb().size
+		var tallest := maxf(size.x, maxf(size.y, size.z))
+		if tallest >= 3.0:
+			g.visibility_range_end = 80.0
+			g.visibility_range_end_margin = 12.0
+			far += 1
+		else:
+			g.visibility_range_end = 38.0
+			g.visibility_range_end_margin = 8.0
+			near += 1
+	print("[VILLAGE] visibility: %d props end at 38 m, %d large objects end at 80 m" % [near, far])
+
 
 # ------------------------------------------------------------------ world
 
 func _lighting() -> void:
- var env := Environment.new()
- env.background_mode = Environment.BG_SKY
- var sky := Sky.new()
- var mat := ProceduralSkyMaterial.new()
- mat.sky_top_color = Color(0.03, 0.045, 0.09)
- mat.sky_horizon_color = Color(0.10, 0.11, 0.16)
- mat.ground_bottom_color = Color(0.02, 0.02, 0.03)
- mat.ground_horizon_color = Color(0.07, 0.08, 0.11)
- mat.sun_angle_max = 0.0
- sky.sky_material = mat
- env.sky = sky
- env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
- ## Cold ambient on purpose: with the torch lights gone the level read as a warm studio lamp. A
- ## cold 6500K ambient puts the stone back on the cold side of the frame, so the fire cards and
- ## the hero's key stay the only warm thing in it. Costs nothing: ambient is not a light pass.
- env.ambient_light_color = Color(0.55, 0.68, 1.0)
- env.ambient_light_energy = 0.34
- env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
- env.tonemap_exposure = 0.86
- env.adjustment_enabled = true
- env.adjustment_contrast = 1.12
- env.adjustment_saturation = 0.82
- env.glow_enabled = true
- env.glow_intensity = 0.15
- env.glow_bloom = 0.02
- env.fog_enabled = true
- env.fog_light_color = Color(0.10, 0.11, 0.15)
- env.fog_density = 0.0040
- var we := WorldEnvironment.new()
- we.name = "WorldEnvironment"
- we.environment = env
- add_child(we)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var mat := ProceduralSkyMaterial.new()
+	mat.sky_top_color = Color(0.03, 0.045, 0.09)
+	mat.sky_horizon_color = Color(0.10, 0.11, 0.16)
+	mat.ground_bottom_color = Color(0.02, 0.02, 0.03)
+	mat.ground_horizon_color = Color(0.07, 0.08, 0.11)
+	mat.sun_angle_max = 0.0
+	sky.sky_material = mat
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	## Cold ambient on purpose: with the torch lights gone the level read as a warm studio lamp. A
+	## cold 6500K ambient puts the stone back on the cold side of the frame, so the fire cards and
+	## the hero's key stay the only warm thing in it. Costs nothing: ambient is not a light pass.
+	env.ambient_light_color = Color(0.55, 0.68, 1.0)
+	env.ambient_light_energy = 0.34
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 0.86
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.12
+	env.adjustment_saturation = 0.82
+	env.glow_enabled = true
+	env.glow_intensity = 0.15
+	env.glow_bloom = 0.02
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.10, 0.11, 0.15)
+	env.fog_density = 0.0040
+	var we := WorldEnvironment.new()
+	we.name = "WorldEnvironment"
+	we.environment = env
+	add_child(we)
 
- var moon := DirectionalLight3D.new()
- moon.name = "Moon"
- moon.light_color = Color(0.55, 0.62, 0.85)
- moon.light_energy = 0.46
- moon.rotation = Vector3(deg_to_rad(-12.0), deg_to_rad(-40.0), 0.0)
- moon.shadow_enabled = true
- moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
- moon.shadow_blur = 1.2
- moon.shadow_bias = 0.04
- moon.directional_shadow_max_distance = 80.0
- add_child(moon)
+	var moon := DirectionalLight3D.new()
+	moon.name = "Moon"
+	moon.light_color = Color(0.55, 0.62, 0.85)
+	moon.light_energy = 0.46
+	moon.rotation = Vector3(deg_to_rad(-12.0), deg_to_rad(-40.0), 0.0)
+	moon.shadow_enabled = true
+	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	moon.shadow_blur = 1.2
+	moon.shadow_bias = 0.04
+	moon.directional_shadow_max_distance = 80.0
+	add_child(moon)
 
- ## Fill and rim used to sit here. On the web the renderer is GL Compatibility: every light is a
- ## forward pass on every fragment it touches, and these two were the two most expensive pixels in
- ## the level for the least visible difference. Sun and moon carry the scene now, and their energy
- ## is raised to keep the same overall level.
+	## Fill and rim used to sit here. On the web the renderer is GL Compatibility: every light is a
+	## forward pass on every fragment it touches, and these two were the two most expensive pixels in
+	## the level for the least visible difference. Sun and moon carry the scene now, and their energy
+	## is raised to keep the same overall level.
+
 
 func _build_world() -> void:
- village = RaadVillage.new()
- village.name = "Village"
- add_child(village)
- _summary = village.build()
- if OS.get_environment("RAAD_NOVEG") != "":
- return
- var veg: Node3D = load("res://world/vegetation.gd").new()
- veg.name = "Vegetation"
- add_child(veg)
- _veg = veg.build()
+	village = RaadVillage.new()
+	village.name = "Village"
+	add_child(village)
+	_summary = village.build()
+	if OS.get_environment("RAAD_NOVEG") != "":
+		return
+	var veg: Node3D = load("res://world/vegetation.gd").new()
+	veg.name = "Vegetation"
+	add_child(veg)
+	_veg = veg.build()
+
 
 func _spawn_player() -> void:
- player = PLAYER_SCENE.instantiate()
- player.name = "Player"
- add_child(player)
- var start := RaadSpec.PLAYER_START
- ## Two metres down the street from the market stand: spawned against it, the spring arm collides
- ## with the stand's collider and the camera ends up inside the hero's head.
- player.global_position = Vector3(start.x, start.y + 0.3, start.z + RaadSpec.street_bow(start.x) + 2.0)
- player.rotation.y = -PI * 0.5
+	player = PLAYER_SCENE.instantiate()
+	player.name = "Player"
+	add_child(player)
+	var start := RaadSpec.PLAYER_START
+	## Two metres down the street from the market stand: spawned against it, the spring arm collides
+	## with the stand's collider and the camera ends up inside the hero's head.
+	player.global_position = Vector3(start.x, start.y + 0.3, start.z + RaadSpec.street_bow(start.x) + 2.0)
+	player.rotation.y = -PI * 0.5
+
 
 ## Small props do not need to cast a shadow at night: their shadow is a few pixels of an already
 ## dark street, and every caster is a second draw call for its surfaces. This keeps the one shadow
 ## that matters (the hero and the buildings) and drops the rest.
 func _shadow_budget() -> void:
- var off := 0
- var stack: Array = [village]
- while not stack.is_empty():
- var n: Node = stack.pop_back()
- for c in n.get_children():
- stack.append(c)
- var g := n as GeometryInstance3D
- if g == null:
- continue
- var mi := n as MeshInstance3D
- var mmi := n as MultiMeshInstance3D
- var mesh: Mesh = null
- if mmi != null and mmi.multimesh != null:
- mesh = mmi.multimesh.mesh
- elif mi != null:
- mesh = mi.mesh
- if mesh == null:
- continue
- var size := mesh.get_aabb().size
- var tallest := maxf(size.x, maxf(size.y, size.z))
- if mmi != null:
- # a multimesh is one draw either way; it only needs to stop casting if it is small
- tallest = maxf(size.x, size.z) * 1.0
- if tallest < 1.6 and g.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
- g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
- off += 1
- print("[VILLAGE] shadow casters dropped=%d" % off)
+	var off := 0
+	var stack: Array = [village]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var g := n as GeometryInstance3D
+		if g == null:
+			continue
+		var mi := n as MeshInstance3D
+		var mmi := n as MultiMeshInstance3D
+		var mesh: Mesh = null
+		if mmi != null and mmi.multimesh != null:
+			mesh = mmi.multimesh.mesh
+		elif mi != null:
+			mesh = mi.mesh
+		if mesh == null:
+			continue
+		var size := mesh.get_aabb().size
+		var tallest := maxf(size.x, maxf(size.y, size.z))
+		if mmi != null:
+			# a multimesh is one draw either way; it only needs to stop casting if it is small
+			tallest = maxf(size.x, size.z) * 1.0
+		if tallest < 1.6 and g.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			off += 1
+	print("[VILLAGE] shadow casters dropped=%d" % off)
+
 
 ## Two material passes over the village, aimed by name and by what the material is:
 ## 1. A prop whose material has no texture and a bright albedo is a placeholder: under moonlight it
-## reads as paper litter on the ground. Those get pulled down to a night value.
+##    reads as paper litter on the ground. Those get pulled down to a night value.
 ## 2. Every tree gets a rim, near or far, so the ones beyond the light do not read as black holes.
 func _fix_materials() -> void:
- var stack: Array = [self]
- var pale := 0
- var trees := 0
- var blank := 0
- ## One adjusted material per source material, not one per surface. This pass used to duplicate
- ## every material of every mesh in the village, so two hundred boxes built from the same wall
- ## material became two hundred different materials: in GL Compatibility that is two hundred
- ## shader states to switch between every frame, and it cost more than the geometry did.
- var cache := {}
- var plain: StandardMaterial3D = null
- while not stack.is_empty():
- var n: Node = stack.pop_back()
- for c in n.get_children():
- stack.append(c)
- var mi := n as MeshInstance3D
- if mi == null or mi.mesh == null:
- continue
- if n.is_queued_for_deletion():
- continue
- var nm := String(n.name).to_lower()
- if nm.contains("flame") or nm.contains("fire") or nm.contains("glow") or nm.contains("torch") or nm.contains("lantern"):
- continue
- for i in mi.mesh.get_surface_count():
- var m := mi.get_active_material(i) as StandardMaterial3D
- if m == null:
- # a surface with no material makes the renderer ask for instance shader parameters
- # on a null material, once per frame, for ever: that was 1200+ console errors a run
- if mi.get_surface_override_material(i) == null:
- if plain == null:
- plain = StandardMaterial3D.new()
- plain.albedo_color = Color(0.34, 0.32, 0.29)
- plain.roughness = 0.95
- plain.metallic = 0.0
- mi.set_surface_override_material(i, plain)
- blank += 1
- continue
- var is_tree := nm.contains("tree")
- var key := "%d|%s" % [m.get_instance_id(), "t" if is_tree else "-"]
- var d: StandardMaterial3D = cache.get(key)
- if d == null:
- d = m.duplicate() as StandardMaterial3D
- if d == null:
- continue
- if d.emission_enabled:
- continue
- var l := d.albedo_color.r * 0.299 + d.albedo_color.g * 0.587 + d.albedo_color.b * 0.114
- if d.albedo_texture == null and l > 0.42:
- d.albedo_color = d.albedo_color * 0.32
- d.roughness = maxf(d.roughness, 0.9)
- pale += 1
- if is_tree:
- d.rim_enabled = true
- d.rim = 0.85
- d.rim_tint = 0.5
- trees += 1
- cache[key] = d
- mi.set_surface_override_material(i, d)
- print("[VILLAGE] pale_surfaces_darkened=%d tree_surfaces_rimmed=%d blank_surfaces_filled=%d" % [pale, trees, blank])
+	var stack: Array = [self]
+	var pale := 0
+	var trees := 0
+	var blank := 0
+	## One adjusted material per source material, not one per surface. This pass used to duplicate
+	## every material of every mesh in the village, so two hundred boxes built from the same wall
+	## material became two hundred different materials: in GL Compatibility that is two hundred
+	## shader states to switch between every frame, and it cost more than the geometry did.
+	var cache := {}
+	var plain: StandardMaterial3D = null
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		if n.is_queued_for_deletion():
+			continue
+		var nm := String(n.name).to_lower()
+		if nm.contains("flame") or nm.contains("fire") or nm.contains("glow") or nm.contains("torch") or nm.contains("lantern"):
+			continue
+		for i in mi.mesh.get_surface_count():
+			var m := mi.get_active_material(i) as StandardMaterial3D
+			if m == null:
+				# a surface with no material makes the renderer ask for instance shader parameters
+				# on a null material, once per frame, for ever: that was 1200+ console errors a run
+				if mi.get_surface_override_material(i) == null:
+					if plain == null:
+						plain = StandardMaterial3D.new()
+						plain.albedo_color = Color(0.34, 0.32, 0.29)
+						plain.roughness = 0.95
+						plain.metallic = 0.0
+					mi.set_surface_override_material(i, plain)
+					blank += 1
+				continue
+			var is_tree := nm.contains("tree")
+			var key := "%d|%s" % [m.get_instance_id(), "t" if is_tree else "-"]
+			var d: StandardMaterial3D = cache.get(key)
+			if d == null:
+				d = m.duplicate() as StandardMaterial3D
+				if d == null:
+					continue
+				if d.emission_enabled:
+					continue
+				var l := d.albedo_color.r * 0.299 + d.albedo_color.g * 0.587 + d.albedo_color.b * 0.114
+				if d.albedo_texture == null and l > 0.42:
+					d.albedo_color = d.albedo_color * 0.32
+					d.roughness = maxf(d.roughness, 0.9)
+					pale += 1
+				if is_tree:
+					d.rim_enabled = true
+					d.rim = 0.85
+					d.rim_tint = 0.5
+					trees += 1
+				cache[key] = d
+			mi.set_surface_override_material(i, d)
+	print("[VILLAGE] pale_surfaces_darkened=%d tree_surfaces_rimmed=%d blank_surfaces_filled=%d" % [pale, trees, blank])
+
 
 ## The base's placeholder hero is a cartoon character. Until the retargeted hero lands this pulls
 ## its surfaces toward weathered iron - material overrides only, on the instantiated player, so no
 ## protected file and nothing that has to be undone when the real model arrives.
 func _weather_player() -> void:
- var shader := load("res://world/placeholder_iron.gdshader") as Shader
- var stack: Array = [player]
- var done := 0
- while not stack.is_empty():
- var n: Node = stack.pop_back()
- for c in n.get_children():
- stack.append(c)
- var mi := n as MeshInstance3D
- if mi == null or mi.mesh == null:
- continue
- for i in mi.mesh.get_surface_count():
- var src := mi.get_active_material(i)
- if src == null:
- continue
- if src is StandardMaterial3D and (src as StandardMaterial3D).albedo_texture != null:
- var m := ShaderMaterial.new()
- m.shader = shader
- m.set_shader_parameter("albedo_tex", (src as StandardMaterial3D).albedo_texture)
- mi.set_surface_override_material(i, m)
- else:
- var s2 := (src.duplicate() as StandardMaterial3D)
- if s2 != null:
- var c := s2.albedo_color
- var l := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
- s2.albedo_color = Color(l, l, l).lerp(c, 0.2) * 0.55
- s2.roughness = maxf(s2.roughness, 0.85)
- s2.metallic = minf(s2.metallic, 0.2)
- mi.set_surface_override_material(i, s2)
- done += 1
- print("[VILLAGE] player_surfaces_recoloured=%d" % done)
- ## The hero's key light is the camera-relative one in ui/hero_light.gd. This second, static omni
- ## on his chest was a duplicate cost: two lights doing the same job on the same pixels.
+	var shader := load("res://world/placeholder_iron.gdshader") as Shader
+	var stack: Array = [player]
+	var done := 0
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var src := mi.get_active_material(i)
+			if src == null:
+				continue
+			if src is StandardMaterial3D and (src as StandardMaterial3D).albedo_texture != null:
+				var m := ShaderMaterial.new()
+				m.shader = shader
+				m.set_shader_parameter("albedo_tex", (src as StandardMaterial3D).albedo_texture)
+				mi.set_surface_override_material(i, m)
+			else:
+				var s2 := (src.duplicate() as StandardMaterial3D)
+				if s2 != null:
+					var c := s2.albedo_color
+					var l := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
+					s2.albedo_color = Color(l, l, l).lerp(c, 0.2) * 0.55
+					s2.roughness = maxf(s2.roughness, 0.85)
+					s2.metallic = minf(s2.metallic, 0.2)
+					mi.set_surface_override_material(i, s2)
+			done += 1
+	print("[VILLAGE] player_surfaces_recoloured=%d" % done)
+	## The hero's key light is the camera-relative one in ui/hero_light.gd. This second, static omni
+	## on his chest was a duplicate cost: two lights doing the same job on the same pixels.
+
 
 ## The base puts the item slot at the lower left, where the touch stick lives: on a 390x844 phone the
 ## two overlap. Moved here at runtime, so the base's own UI file stays untouched.
 func _tidy_gui() -> void:
- var slot := player.get_node_or_null("GUI/CurrentItem") as Control
- if slot == null:
- return
- var vp := get_viewport().get_visible_rect().size
- # same button scale the base's touch controls use, so the HUD and the buttons agree
- var s: float = clampf(minf(vp.x, vp.y) / 420.0, 0.85, 1.6)
- # the safe area, not a fixed offset: on a notched phone the top inset is real
- var top_inset := 0.0
- if DisplayServer.get_name() != "headless":
- var sa := DisplayServer.get_display_safe_area()
- var win := DisplayServer.window_get_size()
- if win.y > 0 and sa.size.y > 0:
- top_inset = float(sa.position.y) * (vp.y / float(win.y))
- var top := top_inset + 12.0
- top = maxf(top, _hud_top(vp, slot) + 10.0)
- var box: float = 96.0 * s
- slot.anchor_left = 0.0
- slot.anchor_right = 0.0
- slot.anchor_top = 0.0
- slot.anchor_bottom = 0.0
- slot.offset_left = 16.0
- slot.offset_right = 16.0 + box
- slot.offset_top = top
- slot.offset_bottom = top + box
- print("[VILLAGE] item_slot rect=%s viewport=%s scale=%.2f hud_top=%.1f" % [str(slot.get_global_rect()), str(vp), s, top])
- if OS.get_environment("RAAD_GUIDIAG") != "":
- var g := player.get_node_or_null("GUI")
- if g != null:
- _dump_gui(g, "")
+	var slot := player.get_node_or_null("GUI/CurrentItem") as Control
+	if slot == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	# same button scale the base's touch controls use, so the HUD and the buttons agree
+	var s: float = clampf(minf(vp.x, vp.y) / 420.0, 0.85, 1.6)
+	# the safe area, not a fixed offset: on a notched phone the top inset is real
+	var top_inset := 0.0
+	if DisplayServer.get_name() != "headless":
+		var sa := DisplayServer.get_display_safe_area()
+		var win := DisplayServer.window_get_size()
+		if win.y > 0 and sa.size.y > 0:
+			top_inset = float(sa.position.y) * (vp.y / float(win.y))
+	var top := top_inset + 12.0
+	top = maxf(top, _hud_top(vp, slot) + 10.0)
+	var box: float = 96.0 * s
+	slot.anchor_left = 0.0
+	slot.anchor_right = 0.0
+	slot.anchor_top = 0.0
+	slot.anchor_bottom = 0.0
+	slot.offset_left = 16.0
+	slot.offset_right = 16.0 + box
+	slot.offset_top = top
+	slot.offset_bottom = top + box
+	print("[VILLAGE] item_slot rect=%s viewport=%s scale=%.2f hud_top=%.1f" % [str(slot.get_global_rect()), str(vp), s, top])
+	if OS.get_environment("RAAD_GUIDIAG") != "":
+		var g := player.get_node_or_null("GUI")
+		if g != null:
+			_dump_gui(g, "")
+
 
 func _dump_gui(n: Node, ind: String) -> void:
- for c in n.get_children():
- if c is Control:
- print("[GUI] %s%s rect=%s vis=%s" % [ind, c.name, str((c as Control).get_global_rect()), str((c as Control).visible)])
- _dump_gui(c, ind + " ")
+	for c in n.get_children():
+		if c is Control:
+			print("[GUI] %s%s rect=%s vis=%s" % [ind, c.name, str((c as Control).get_global_rect()), str((c as Control).visible)])
+			_dump_gui(c, ind + "  ")
+
 
 ## The bottom edge of everything already sitting in the top-left of the HUD: the health bar and its
 ## frame. The item slot sits under that, so it clears the HUD at any aspect ratio instead of at the
 ## one resolution a fixed offset was tuned for.
 func _hud_top(vp: Vector2, slot: Control) -> float:
- var g := player.get_node_or_null("GUI")
- if g == null:
- return 0.0
- var bottom := 0.0
- var stack: Array = [g]
- while not stack.is_empty():
- var n: Node = stack.pop_back()
- for c in n.get_children():
- stack.append(c)
- var ctl := n as Control
- if ctl == null or ctl == slot or not ctl.visible:
- continue
- var r := ctl.get_global_rect()
- # top band only: anything lower belongs to the stick or the button column
- if r.position.y < vp.y * 0.30 and r.position.x < vp.x * 0.80 and r.size.y > 0.0:
- bottom = maxf(bottom, r.end.y)
- return bottom
+	var g := player.get_node_or_null("GUI")
+	if g == null:
+		return 0.0
+	var bottom := 0.0
+	var stack: Array = [g]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var ctl := n as Control
+		if ctl == null or ctl == slot or not ctl.visible:
+			continue
+		var r := ctl.get_global_rect()
+		# top band only: anything lower belongs to the stick or the button column
+		if r.position.y < vp.y * 0.30 and r.position.x < vp.x * 0.80 and r.size.y > 0.0:
+			bottom = maxf(bottom, r.end.y)
+	return bottom
+
 
 ## Prints why an enemy may be invisible: where it stands, whether the ground is above it, how many
 ## meshes it actually carries, and whether anything stands between it and the camera.
 func _diag_enemy(e: Node3D) -> void:
- if e == null or not is_instance_valid(e):
- return
- var p := e.global_position
- var meshes := e.find_children("*", "MeshInstance3D", true, false).size()
- var space := get_world_3d().direct_space_state
- var ground := "none"
- var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, p.y + 20.0, p.z), Vector3(p.x, p.y - 5.0, p.z))
- var hit := space.intersect_ray(q)
- if not hit.is_empty():
- ground = "%.2f" % hit.position.y
- var blocked := "clear"
- var cam := player.find_child("Camera3D", true, false)
- if cam:
- var c := cam as Camera3D
- var to := p + Vector3(0, 1.0, 0)
- var q2 := PhysicsRayQueryParameters3D.create(c.global_position, to)
- q2.exclude = [player.get_rid()] if player is CollisionObject3D else []
- var h2 := space.intersect_ray(q2)
- if not h2.is_empty():
- blocked = "%s at %.1f m" % [str(h2.collider.name), c.global_position.distance_to(h2.position)]
- var line := "[ENEMY-DIAG] pos=%s y=%.2f ground=%s meshes=%d cam_block=%s cam=%s" % [str(p), p.y, ground, meshes, blocked, "yes" if cam else "no"]
- print(line)
- if OS.has_feature("web"):
- JavaScriptBridge.eval("window.__enemy=%s" % JSON.stringify(line), true)
+	if e == null or not is_instance_valid(e):
+		return
+	var p := e.global_position
+	var meshes := e.find_children("*", "MeshInstance3D", true, false).size()
+	var space := get_world_3d().direct_space_state
+	var ground := "none"
+	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, p.y + 20.0, p.z), Vector3(p.x, p.y - 5.0, p.z))
+	var hit := space.intersect_ray(q)
+	if not hit.is_empty():
+		ground = "%.2f" % hit.position.y
+	var blocked := "clear"
+	var cam := player.find_child("Camera3D", true, false)
+	if cam:
+		var c := cam as Camera3D
+		var to := p + Vector3(0, 1.0, 0)
+		var q2 := PhysicsRayQueryParameters3D.create(c.global_position, to)
+		q2.exclude = [player.get_rid()] if player is CollisionObject3D else []
+		var h2 := space.intersect_ray(q2)
+		if not h2.is_empty():
+			blocked = "%s at %.1f m" % [str(h2.collider.name), c.global_position.distance_to(h2.position)]
+	var line := "[ENEMY-DIAG] pos=%s y=%.2f ground=%s meshes=%d cam_block=%s cam=%s" % [str(p), p.y, ground, meshes, blocked, "yes" if cam else "no"]
+	print(line)
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.__enemy=%s" % JSON.stringify(line), true)
+
 
 ## One-off render cost report: draw calls, primitives, nodes and lights, so the frame budget can be
 ## argued from numbers instead of a feeling.
 func _perf_report() -> void:
- var lights := 0
- var meshes := 0
- var stack: Array = [self]
- while not stack.is_empty():
- var n: Node = stack.pop_back()
- for c in n.get_children():
- stack.append(c)
- if n is Light3D:
- lights += 1
- if n is MeshInstance3D or n is MultiMeshInstance3D:
- meshes += 1
- ## Script and physics time matter as much as the draw calls: a frame this slow on a real GPU is
- ## usually GDScript walking fifteen hundred nodes, not the renderer.
- ## Unique materials in the scene: on a GL Compatibility renderer every distinct one is a shader
- ## state switch, and that turned out to cost more than the geometry did.
- var mats := {}
- var stack2: Array = [self]
- while not stack2.is_empty():
- var n2: Node = stack2.pop_back()
- for c2 in n2.get_children():
- stack2.append(c2)
- if n2 is MeshInstance3D:
- var mi2 := n2 as MeshInstance3D
- if mi2.mesh != null:
- for i2 in mi2.mesh.get_surface_count():
- var m2: Material = mi2.get_surface_override_material(i2)
- if m2 == null:
- m2 = mi2.mesh.surface_get_material(i2)
- if m2 != null:
- mats[m2.get_instance_id()] = true
- var line := "[PERF] fps=%.1f process=%.1fms physics=%.1fms draw_calls=%d primitives=%d nodes=%d meshes=%d materials=%d lights=%d video_mem=%.1fMB" % [
- Performance.get_monitor(Performance.TIME_FPS),
- Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
- Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
- Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
- Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
- Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
- meshes, mats.size(), lights,
- Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0]
- print(line)
- if OS.has_feature("web"):
- JavaScriptBridge.eval("window.__perf=%s" % JSON.stringify(line), true)
+	var lights := 0
+	var meshes := 0
+	var stack: Array = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is Light3D:
+			lights += 1
+		if n is MeshInstance3D or n is MultiMeshInstance3D:
+			meshes += 1
+	## Script and physics time matter as much as the draw calls: a frame this slow on a real GPU is
+	## usually GDScript walking fifteen hundred nodes, not the renderer.
+	## Unique materials in the scene: on a GL Compatibility renderer every distinct one is a shader
+	## state switch, and that turned out to cost more than the geometry did.
+	var mats := {}
+	var stack2: Array = [self]
+	while not stack2.is_empty():
+		var n2: Node = stack2.pop_back()
+		for c2 in n2.get_children():
+			stack2.append(c2)
+		if n2 is MeshInstance3D:
+			var mi2 := n2 as MeshInstance3D
+			if mi2.mesh != null:
+				for i2 in mi2.mesh.get_surface_count():
+					var m2: Material = mi2.get_surface_override_material(i2)
+					if m2 == null:
+						m2 = mi2.mesh.surface_get_material(i2)
+					if m2 != null:
+						mats[m2.get_instance_id()] = true
+	var line := "[PERF] fps=%.1f process=%.1fms physics=%.1fms draw_calls=%d primitives=%d nodes=%d meshes=%d materials=%d lights=%d video_mem=%.1fMB" % [
+		Performance.get_monitor(Performance.TIME_FPS),
+		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+		Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+		Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+		meshes, mats.size(), lights,
+		Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0]
+	print(line)
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.__perf=%s" % JSON.stringify(line), true)
+
 
 ## Every enemy gets one camera-side key light: a body that stands in the dark has to read as a
 ## body, and the level's own lighting leaves them at silhouette brightness.
 func _add_enemy_light(e: Node3D) -> void:
- var rig := Node.new()
- rig.name = "EnemyLight"
- rig.set_script(ENEMY_LIGHT)
- e.add_child(rig)
+	var rig := Node.new()
+	rig.name = "EnemyLight"
+	rig.set_script(ENEMY_LIGHT)
+	e.add_child(rig)
+
 
 func _spawn_enemies() -> void:
- var group := Node3D.new()
- group.name = "Enemies"
- add_child(group)
- var base := RaadSpec.PLAYER_START
- for i in 3:
- var e := ENEMY_SCENE.instantiate()
- e.name = "Enemy%d" % (i + 1)
- group.add_child(e)
- var a := deg_to_rad(-15.0 + 15.0 * i)
- e.global_position = Vector3(base.x + cos(a) * 4.0, 0.2, base.z + RaadSpec.street_bow(base.x) + sin(a) * 4.0)
- if "default_target" in e:
- e.default_target = player
- _add_enemy_light(e)
- ## One enemy in front of the hero, close enough that a portrait frame cannot miss it: at
- ## 390x844 the horizontal field is about 39 degrees, so anything past +-1.4 m of the axis at
- ## 4 m falls outside the picture. The default spot needs no physics query at all, because the
- ## level must build even when every probe below fails; _refine_front_enemy moves it onto the
- ## camera axis a few frames later, where nothing stands between it and the lens.
- var front := ENEMY_SCENE.instantiate()
- front.name = "EnemyFront"
- group.add_child(front)
- var fwd: Vector3 = -player.global_transform.basis.z
- fwd.y = 0.0
- var spot: Vector3 = player.global_position + fwd.normalized() * 8.0
- spot.y = 0.05
- front.global_position = spot
- front.rotation.y = player.rotation.y + PI
- if "default_target" in front:
- front.default_target = player
- _add_enemy_light(front)
- _refine_front_enemy(front)
- get_tree().create_timer(1.0).timeout.connect(func(): _diag_enemy(front))
+	var group := Node3D.new()
+	group.name = "Enemies"
+	add_child(group)
+	var base := RaadSpec.PLAYER_START
+	for i in 3:
+		var e := ENEMY_SCENE.instantiate()
+		e.name = "Enemy%d" % (i + 1)
+		group.add_child(e)
+		var a := deg_to_rad(-15.0 + 15.0 * i)
+		e.global_position = Vector3(base.x + cos(a) * 4.0, 0.2, base.z + RaadSpec.street_bow(base.x) + sin(a) * 4.0)
+		if "default_target" in e:
+			e.default_target = player
+		_add_enemy_light(e)
+	## One enemy in front of the hero, close enough that a portrait frame cannot miss it: at
+	## 390x844 the horizontal field is about 39 degrees, so anything past +-1.4 m of the axis at
+	## 4 m falls outside the picture. The default spot needs no physics query at all, because the
+	## level must build even when every probe below fails; _refine_front_enemy moves it onto the
+	## camera axis a few frames later, where nothing stands between it and the lens.
+	var front := ENEMY_SCENE.instantiate()
+	front.name = "EnemyFront"
+	group.add_child(front)
+	var fwd: Vector3 = -player.global_transform.basis.z
+	fwd.y = 0.0
+	var spot: Vector3 = player.global_position + fwd.normalized() * 8.0
+	spot.y = 0.05
+	front.global_position = spot
+	front.rotation.y = player.rotation.y + PI
+	if "default_target" in front:
+		front.default_target = player
+	_add_enemy_light(front)
+	_refine_front_enemy(front)
+	get_tree().create_timer(1.0).timeout.connect(func(): _diag_enemy(front))
+
 
 ## Moves the front enemy onto the camera axis, 7 to 9 m out, at a spot with the ground under it and
 ## a clear line to the lens. Runs after _ready has finished: anything that goes wrong here leaves
 ## the enemy on its default spot and the level untouched. Nothing in this function may be allowed
 ## to stop the world from building.
 func _refine_front_enemy(e: Node3D) -> void:
- await get_tree().physics_frame
- await get_tree().physics_frame
- await get_tree().physics_frame
- if e == null or not is_instance_valid(e):
- return
- var cam := player.find_child("Camera3D", true, false) as Camera3D
- if cam == null:
- push_error("[VILLAGE] no camera: the front enemy keeps its default spot")
- return
- var space := get_world_3d().direct_space_state
- if space == null:
- push_error("[VILLAGE] no physics space: the front enemy keeps its default spot")
- return
- ## Only the enemy itself is excluded from the sight test. The hero is not: a spot directly behind
- ## him is a spot the player cannot see, and that is exactly what the ray has to catch.
- var exclude: Array[RID] = []
- if e is CollisionObject3D:
- exclude.append((e as CollisionObject3D).get_rid())
- var axis: Vector3 = -cam.global_transform.basis.z
- axis.y = 0.0
- axis = axis.normalized()
- var side := Vector3(-axis.z, 0.0, axis.x)
- var origin: Vector3 = cam.global_position
- var distances: Array[float] = [8.0, 7.0, 9.0]
- ## Sideways first: straight down the axis puts the enemy behind the hero, and the hero fills the
- ## middle of a portrait frame.
- var offsets: Array[float] = [1.4, -1.4, 0.8, -0.8, 0.0]
- var tries := 0
- for d in distances:
- for off in offsets:
- if tries >= 15:
- break
- tries += 1
- var candidate: Vector3 = origin + axis * d + side * off
- candidate.y = 0.05
- if not _spot_clear(space, origin, candidate, exclude):
- continue
- e.global_position = candidate
- e.rotation.y = atan2(player.global_position.x - candidate.x, player.global_position.z - candidate.z)
- print("[VILLAGE] EnemyFront at %s (d=%.1f off=%.1f)" % [str(candidate), d, off])
- return
- ## A fallback, not a fault: the enemy is already standing at its default spot and the level is
- ## fine. push_error here failed the CI smoke, which treats any console error as a failure.
- print("[VILLAGE] no clear spot for the front enemy: keeping the default")
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	if e == null or not is_instance_valid(e):
+		return
+	var cam := player.find_child("Camera3D", true, false) as Camera3D
+	if cam == null:
+		push_error("[VILLAGE] no camera: the front enemy keeps its default spot")
+		return
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		push_error("[VILLAGE] no physics space: the front enemy keeps its default spot")
+		return
+	## Only the enemy itself is excluded from the sight test. The hero is not: a spot directly behind
+	## him is a spot the player cannot see, and that is exactly what the ray has to catch.
+	var exclude: Array[RID] = []
+	if e is CollisionObject3D:
+		exclude.append((e as CollisionObject3D).get_rid())
+	var axis: Vector3 = -cam.global_transform.basis.z
+	axis.y = 0.0
+	axis = axis.normalized()
+	var side := Vector3(-axis.z, 0.0, axis.x)
+	var origin: Vector3 = cam.global_position
+	var distances: Array[float] = [8.0, 7.0, 9.0]
+	## Sideways first: straight down the axis puts the enemy behind the hero, and the hero fills the
+	## middle of a portrait frame.
+	var offsets: Array[float] = [1.4, -1.4, 0.8, -0.8, 0.0]
+	var tries := 0
+	for d in distances:
+		for off in offsets:
+			if tries >= 15:
+				break
+			tries += 1
+			var candidate: Vector3 = origin + axis * d + side * off
+			candidate.y = 0.05
+			if not _spot_clear(space, origin, candidate, exclude):
+				continue
+			e.global_position = candidate
+			e.rotation.y = atan2(player.global_position.x - candidate.x, player.global_position.z - candidate.z)
+			print("[VILLAGE] EnemyFront at %s (d=%.1f off=%.1f)" % [str(candidate), d, off])
+			return
+	## A fallback, not a fault: the enemy is already standing at its default spot and the level is
+	## fine. push_error here failed the CI smoke, which treats any console error as a failure.
+	print("[VILLAGE] no clear spot for the front enemy: keeping the default")
+
 
 ## True when an enemy can stand at p with the ground under it, room for a body and nothing between
-## it and the camera at origin. Every value here is typed: a Variant operand in a \`:=\` is a parse
+## it and the camera at origin. Every value here is typed: a Variant operand in a `:=` is a parse
 ## error in GDScript, and a parse error in this file is a level that never builds.
 func _spot_clear(space: PhysicsDirectSpaceState3D, origin: Vector3, p: Vector3, exclude: Array[RID]) -> bool:
- var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, p.y + 0.6, p.z), Vector3(p.x, p.y - 1.0, p.z))
- q.exclude = exclude
- var floor_hit := space.intersect_ray(q)
- if floor_hit.is_empty():
- return false
- ## Any upward-facing surface is a floor here: the ground plane, a street ribbon, cobbles. Asking
- ## for the node named GroundBody rejected every spot that landed on a street, which is most of
- ## the town.
- var normal: Vector3 = floor_hit.normal
- if normal.y < 0.7:
- return false
- var box := BoxShape3D.new()
- box.size = Vector3(0.7, 1.7, 0.7)
- var shape := PhysicsShapeQueryParameters3D.new()
- shape.shape = box
- shape.transform = Transform3D(Basis(), Vector3(p.x, p.y + 0.9, p.z))
- shape.exclude = exclude
- for r in space.intersect_shape(shape, 4):
- var nm: String = str(r.collider.name)
- if nm != "GroundBody":
- return false
- var sight := PhysicsRayQueryParameters3D.create(origin, Vector3(p.x, p.y + 1.0, p.z))
- sight.exclude = exclude
- return space.intersect_ray(sight).is_empty()
+	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, p.y + 0.6, p.z), Vector3(p.x, p.y - 1.0, p.z))
+	q.exclude = exclude
+	var floor_hit := space.intersect_ray(q)
+	if floor_hit.is_empty():
+		return false
+	## Any upward-facing surface is a floor here: the ground plane, a street ribbon, cobbles. Asking
+	## for the node named GroundBody rejected every spot that landed on a street, which is most of
+	## the town.
+	var normal: Vector3 = floor_hit.normal
+	if normal.y < 0.7:
+		return false
+	var box := BoxShape3D.new()
+	box.size = Vector3(0.7, 1.7, 0.7)
+	var shape := PhysicsShapeQueryParameters3D.new()
+	shape.shape = box
+	shape.transform = Transform3D(Basis(), Vector3(p.x, p.y + 0.9, p.z))
+	shape.exclude = exclude
+	for r in space.intersect_shape(shape, 4):
+		var nm: String = str(r.collider.name)
+		if nm != "GroundBody":
+			return false
+	var sight := PhysicsRayQueryParameters3D.create(origin, Vector3(p.x, p.y + 1.0, p.z))
+	sight.exclude = exclude
+	return space.intersect_ray(sight).is_empty()
+
 
 # ------------------------------------------------------------------ shots
 
 ## Diagnostic: every mesh that is bright and has no texture is a placeholder that will read as paper
 ## litter under moonlight. Prints the node path so the fix can be aimed at the right object.
 func _diag_bright() -> void:
- var stack: Array = [self]
- while not stack.is_empty():
- var n: Node = stack.pop_back()
- for c in n.get_children():
- stack.append(c)
- var mi := n as MeshInstance3D
- if mi == null or mi.mesh == null:
- continue
- var m := mi.get_active_material(0) as StandardMaterial3D
- if m == null:
- continue
- var bright := m.albedo_color.r * 0.299 + m.albedo_color.g * 0.587 + m.albedo_color.b * 0.114
- if m.albedo_texture == null and bright > 0.45:
- print("[BRIGHT] %s mat=%s albedo=%s" % [str(mi.get_path()), m.resource_name, str(m.albedo_color)])
+	var stack: Array = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var m := mi.get_active_material(0) as StandardMaterial3D
+		if m == null:
+			continue
+		var bright := m.albedo_color.r * 0.299 + m.albedo_color.g * 0.587 + m.albedo_color.b * 0.114
+		if m.albedo_texture == null and bright > 0.45:
+			print("[BRIGHT] %s mat=%s albedo=%s" % [str(mi.get_path()), m.resource_name, str(m.albedo_color)])
+
 
 ## Frame time with the torches at a given budget. The numbers are from a software rasteriser, so the
 ## absolute milliseconds mean nothing for the phone; the shape of the curve and the light count do.
 func _bench() -> void:
- var frames := int(OS.get_environment("RAAD_BENCH"))
- if frames < 30:
- frames = 120
- for i in 20:
- await get_tree().process_frame
- var t0 := Time.get_ticks_usec()
- var worst := 0.0
- var prev := Time.get_ticks_usec()
- for i in frames:
- await get_tree().process_frame
- var now := Time.get_ticks_usec()
- var ms := float(now - prev) / 1000.0
- worst = maxf(worst, ms)
- prev = now
- var total := float(Time.get_ticks_usec() - t0) / 1000.0
- var lights := 0
- for f in RaadFire.all:
- if not is_instance_valid(f):
- continue
- var l := (f as Node).get("light") as OmniLight3D
- if l != null and l.visible:
- lights += 1
- print("[BENCH] viewport=%s fire_limit=%s fires=%d avg_ms=%.2f worst_ms=%.2f fps=%.1f" % [
- str(get_viewport().get_visible_rect().size), OS.get_environment("RAAD_FIRE_LIMIT"),
- lights, total / float(frames), worst, 1000.0 * float(frames) / total])
- get_tree().quit(0)
+	var frames := int(OS.get_environment("RAAD_BENCH"))
+	if frames < 30:
+		frames = 120
+	for i in 20:
+		await get_tree().process_frame
+	var t0 := Time.get_ticks_usec()
+	var worst := 0.0
+	var prev := Time.get_ticks_usec()
+	for i in frames:
+		await get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		var ms := float(now - prev) / 1000.0
+		worst = maxf(worst, ms)
+		prev = now
+	var total := float(Time.get_ticks_usec() - t0) / 1000.0
+	var lights := 0
+	for f in RaadFire.all:
+		if not is_instance_valid(f):
+			continue
+		var l := (f as Node).get("light") as OmniLight3D
+		if l != null and l.visible:
+			lights += 1
+	print("[BENCH] viewport=%s fire_limit=%s fires=%d avg_ms=%.2f worst_ms=%.2f fps=%.1f" % [
+		str(get_viewport().get_visible_rect().size), OS.get_environment("RAAD_FIRE_LIMIT"),
+		lights, total / float(frames), worst, 1000.0 * float(frames) / total])
+	get_tree().quit(0)
+
 
 ## What the frame actually costs: the target is a Mali-G57, so the number that matters is draw
 ## calls, not node count.
 func _perf_probe() -> void:
- for i in 6:
- await get_tree().process_frame
- var draws := Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
- var prims := Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
- var objs := Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)
- var mi := 0
- var stack: Array = [self]
- while not stack.is_empty():
- var n: Node = stack.pop_back()
- for c in n.get_children():
- stack.append(c)
- if n is MeshInstance3D:
- mi += 1
- print("[PERF] draws=%d prims=%d objects=%d mesh_instances=%d nodes=%d" % [int(draws), int(prims), int(objs), mi, get_tree().get_node_count()])
- # where the triangles are: a Mali-G57 budget is roughly 150k primitives a frame at 30 fps
- var by: Dictionary = {}
- var st2: Array = [self]
- while not st2.is_empty():
- var n: Node = st2.pop_back()
- for c in n.get_children():
- st2.append(c)
- var g := n as GeometryInstance3D
- if g == null:
- continue
- var mesh: Mesh = null
- var count := 1
- var mmi := n as MultiMeshInstance3D
- if mmi != null and mmi.multimesh != null:
- mesh = mmi.multimesh.mesh
- count = mmi.multimesh.instance_count
- else:
- var mi3 := n as MeshInstance3D
- if mi3 != null:
- mesh = mi3.mesh
- if mesh == null:
- continue
- var tris := 0
- for i in mesh.get_surface_count():
- var arr: Array = mesh.surface_get_arrays(i)
- if arr.size() > Mesh.ARRAY_VERTEX and arr[Mesh.ARRAY_VERTEX] != null:
- tris += (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
- var key := mesh.resource_path if mesh.resource_path != "" else "<builtin:%s>" % mesh.get_class()
- by[key] = int(by.get(key, 0)) + tris * count
- var rows: Array = by.keys()
- rows.sort_custom(func(a, b): return by[a] > by[b])
- for i in mini(40, rows.size()):
- print("[PERF] %8d %s" % [int(by[rows[i]]), rows[i]])
+	for i in 6:
+		await get_tree().process_frame
+	var draws := Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+	var prims := Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+	var objs := Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)
+	var mi := 0
+	var stack: Array = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is MeshInstance3D:
+			mi += 1
+	print("[PERF] draws=%d prims=%d objects=%d mesh_instances=%d nodes=%d" % [int(draws), int(prims), int(objs), mi, get_tree().get_node_count()])
+	# where the triangles are: a Mali-G57 budget is roughly 150k primitives a frame at 30 fps
+	var by: Dictionary = {}
+	var st2: Array = [self]
+	while not st2.is_empty():
+		var n: Node = st2.pop_back()
+		for c in n.get_children():
+			st2.append(c)
+		var g := n as GeometryInstance3D
+		if g == null:
+			continue
+		var mesh: Mesh = null
+		var count := 1
+		var mmi := n as MultiMeshInstance3D
+		if mmi != null and mmi.multimesh != null:
+			mesh = mmi.multimesh.mesh
+			count = mmi.multimesh.instance_count
+		else:
+			var mi3 := n as MeshInstance3D
+			if mi3 != null:
+				mesh = mi3.mesh
+		if mesh == null:
+			continue
+		var tris := 0
+		for i in mesh.get_surface_count():
+			var arr: Array = mesh.surface_get_arrays(i)
+			if arr.size() > Mesh.ARRAY_VERTEX and arr[Mesh.ARRAY_VERTEX] != null:
+				tris += (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
+		var key := mesh.resource_path if mesh.resource_path != "" else "<builtin:%s>" % mesh.get_class()
+		by[key] = int(by.get(key, 0)) + tris * count
+	var rows: Array = by.keys()
+	rows.sort_custom(func(a, b): return by[a] > by[b])
+	for i in mini(40, rows.size()):
+		print("[PERF]   %8d  %s" % [int(by[rows[i]]), rows[i]])
+
 
 func _arg(flag: String) -> String:
- for a in OS.get_cmdline_user_args():
- if a == flag:
- return "1"
- if a.begins_with(flag + "="):
- return a.substr(flag.length() + 1)
- return ""
+	for a in OS.get_cmdline_user_args():
+		if a == flag:
+			return "1"
+		if a.begins_with(flag + "="):
+			return a.substr(flag.length() + 1)
+	return ""
+
 
 func _shot_mode() -> void:
- if _arg("--hero") == "" and _arg("--street") == "" and _arg("--torch") == "" and _arg("--roof") == "" and _arg("--guard") == "":
- return
- await get_tree().create_timer(0.6).timeout
- var base := player.global_position
- var cam := Camera3D.new()
- cam.name = "ShotCamera"
- cam.fov = 58.0
- cam.far = 600.0
- add_child(cam)
- if _arg("--guard") != "":
- # the game's own camera, not a shot camera: measure the spring before and while guarding
- var fc := get_tree().root.find_child("FollowCam", true, false)
- var before := 0.0
- var cam3 := get_viewport().get_camera_3d()
- if fc != null:
- before = float(fc.get("spring_length"))
- var c := fc.get_node_or_null("Camera3D") as Camera3D
- if c != null:
- cam3 = c
- if OS.get_environment("RAAD_NOGUARD") == "" and player.has_method("start_guard"):
- player.call("start_guard")
- for i in 45:
- await get_tree().process_frame
- var after := 0.0
- if fc != null:
- after = float(fc.get("spring_length"))
- var in_frame := false
- if cam3 != null and cam3.is_current():
- var sp := cam3.unproject_position(player.global_position + Vector3(0, 1.0, 0))
- var vs := get_viewport().get_visible_rect().size
- in_frame = sp.x > 0.0 and sp.x < vs.x and sp.y > 0.0 and sp.y < vs.y
- print("[GUARD] hero_screen=%s viewport=%s in_frame=%s" % [str(sp), str(vs), str(in_frame)])
- print("[GUARD] guarding=%s spring_before=%.3f spring_after_45f=%.3f camera=%s" % [str(player.get("guarding")), before, after, cam3.name if cam3 != null else "none"])
- elif _arg("--roof") != "":
- # rooftops from above the street: where the silhouettes and the additions show
- cam.global_position = base + Vector3(-14.0, 9.0, -10.0)
- cam.look_at(base + Vector3(10.0, 4.0, 6.0), Vector3.UP)
- elif _arg("--torch") != "":
- # close on the nearest torch: the fire is the thing being judged, not the street
- # a clean stand-alone brazier on the open street, so the flame itself is what the shot shows
- var target := base + Vector3(-1.2, 0.0, -2.2)
- RaadFire.spawn(self, target, 1.0)
- cam.global_position = target + Vector3(-2.2, 1.9, -2.2)
- cam.look_at(target + Vector3(0.0, 1.0, 0.0), Vector3.UP)
- elif _arg("--hero") != "":
- cam.global_position = base + Vector3(-6.5, 2.6, 0.2)
- cam.look_at(base + Vector3(1.2, 1.1, 0.0), Vector3.UP)
- else:
- cam.global_position = base + Vector3(-6.2, 2.6, -1.6)
- cam.look_at(base + Vector3(6.0, 1.5, 1.6), Vector3.UP)
- cam.current = true
- await get_tree().create_timer(0.5).timeout
- var path := _arg("--shot")
- if path == "":
- path = "user://village.png"
- var img := get_viewport().get_texture().get_image()
- var err := img.save_png(path)
- print("[VILLAGE] shot=%s err=%d size=%dx%d" % [path, err, img.get_width(), img.get_height()])
- get_tree().quit(0 if err == OK else 1)
+	if _arg("--hero") == "" and _arg("--street") == "" and _arg("--torch") == "" and _arg("--roof") == "" and _arg("--guard") == "":
+		return
+	await get_tree().create_timer(0.6).timeout
+	var base := player.global_position
+	var cam := Camera3D.new()
+	cam.name = "ShotCamera"
+	cam.fov = 58.0
+	cam.far = 600.0
+	add_child(cam)
+	if _arg("--guard") != "":
+		# the game's own camera, not a shot camera: measure the spring before and while guarding
+		var fc := get_tree().root.find_child("FollowCam", true, false)
+		var before := 0.0
+		var cam3 := get_viewport().get_camera_3d()
+		if fc != null:
+			before = float(fc.get("spring_length"))
+			var c := fc.get_node_or_null("Camera3D") as Camera3D
+			if c != null:
+				cam3 = c
+		if OS.get_environment("RAAD_NOGUARD") == "" and player.has_method("start_guard"):
+			player.call("start_guard")
+		for i in 45:
+			await get_tree().process_frame
+		var after := 0.0
+		if fc != null:
+			after = float(fc.get("spring_length"))
+		var in_frame := false
+		if cam3 != null and cam3.is_current():
+			var sp := cam3.unproject_position(player.global_position + Vector3(0, 1.0, 0))
+			var vs := get_viewport().get_visible_rect().size
+			in_frame = sp.x > 0.0 and sp.x < vs.x and sp.y > 0.0 and sp.y < vs.y
+			print("[GUARD] hero_screen=%s viewport=%s in_frame=%s" % [str(sp), str(vs), str(in_frame)])
+		print("[GUARD] guarding=%s spring_before=%.3f spring_after_45f=%.3f camera=%s" % [str(player.get("guarding")), before, after, cam3.name if cam3 != null else "none"])
+	elif _arg("--roof") != "":
+		# rooftops from above the street: where the silhouettes and the additions show
+		cam.global_position = base + Vector3(-14.0, 9.0, -10.0)
+		cam.look_at(base + Vector3(10.0, 4.0, 6.0), Vector3.UP)
+	elif _arg("--torch") != "":
+		# close on the nearest torch: the fire is the thing being judged, not the street
+		# a clean stand-alone brazier on the open street, so the flame itself is what the shot shows
+		var target := base + Vector3(-1.2, 0.0, -2.2)
+		RaadFire.spawn(self, target, 1.0)
+		cam.global_position = target + Vector3(-2.2, 1.9, -2.2)
+		cam.look_at(target + Vector3(0.0, 1.0, 0.0), Vector3.UP)
+	elif _arg("--hero") != "":
+		cam.global_position = base + Vector3(-6.5, 2.6, 0.2)
+		cam.look_at(base + Vector3(1.2, 1.1, 0.0), Vector3.UP)
+	else:
+		cam.global_position = base + Vector3(-6.2, 2.6, -1.6)
+		cam.look_at(base + Vector3(6.0, 1.5, 1.6), Vector3.UP)
+	cam.current = true
+	await get_tree().create_timer(0.5).timeout
+	var path := _arg("--shot")
+	if path == "":
+		path = "user://village.png"
+	var img := get_viewport().get_texture().get_image()
+	var err := img.save_png(path)
+	print("[VILLAGE] shot=%s err=%d size=%dx%d" % [path, err, img.get_width(), img.get_height()])
+	get_tree().quit(0 if err == OK else 1)
