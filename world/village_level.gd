@@ -417,6 +417,7 @@ func _build_world() -> void:
 	add_child(veg)
 	_lift_plant_materials.call_deferred()
 	_darken_ground_materials.call_deferred()
+	_clamp_night_materials.call_deferred()
 	_veg = veg.build()
 
 
@@ -1653,6 +1654,74 @@ func _lift_plant_materials() -> void:
 			sm.albedo_color = Color(maxf(sm.albedo_color.r, floor_col.r), maxf(sm.albedo_color.g, floor_col.g), maxf(sm.albedo_color.b, floor_col.b))
 			sm.emission_enabled = false
 	print("[PLANTMAT] materials lifted=%d" % seen.size())
+
+
+## A night street should have one thing above luma 200: the fire. Everything else that reaches it
+## is a prop wearing a pale albedo or a tight specular, and there is no list of them to fix one by
+## one. This is the class fix: every static world surface gets an albedo ceiling, a specular
+## ceiling and a roughness floor. The hero, the sky quad and the fires are left alone, and the
+## walls and the ground keep their approved values because they are already under the ceiling.
+const NIGHT_ALBEDO_CEIL := 0.55
+const NIGHT_SPEC_CEIL := 0.15
+const NIGHT_ROUGH_FLOOR := 0.80
+const NIGHT_KEEP_TEX := ["old_stone_wall", "plastered_stone_wall", "beige_wall", "cobblestone", "grass_ground", "reed_roof", "wood_planks_dirt", "bark", "sky"]
+
+
+func _clamp_night_materials() -> void:
+	var stack: Array = [self]
+	var seen := {}
+	var changed := 0
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var gi := n as GeometryInstance3D
+		if gi == null:
+			continue
+		if player != null and (gi == player or player.is_ancestor_of(gi)):
+			continue
+		var nm := str(gi.name).to_lower()
+		if nm.contains("sky") or nm.contains("torchfire") or nm.contains("flame") or nm.contains("fire"):
+			continue
+		var mats: Array = []
+		if gi.material_override != null:
+			mats.append(gi.material_override)
+		var mmi := gi as MultiMeshInstance3D
+		if mmi != null and mmi.multimesh != null and mmi.multimesh.mesh != null:
+			for i in mmi.multimesh.mesh.get_surface_count():
+				mats.append(mmi.multimesh.mesh.surface_get_material(i))
+		var m3 := gi as MeshInstance3D
+		if m3 != null and m3.mesh != null:
+			for i in m3.mesh.get_surface_count():
+				mats.append(m3.get_active_material(i))
+		for mat in mats:
+			var sm := mat as StandardMaterial3D
+			if sm == null or sm.emission_enabled:
+				continue
+			var key := sm.get_instance_id()
+			if seen.has(key):
+				continue
+			seen[key] = true
+			var tex := String(sm.albedo_texture.resource_path).to_lower() if sm.albedo_texture != null else ""
+			var keep := false
+			for k in NIGHT_KEEP_TEX:
+				if tex.contains(k):
+					keep = true
+					break
+			if keep:
+				continue
+			var before := sm.albedo_color
+			var after := Color(minf(before.r, NIGHT_ALBEDO_CEIL), minf(before.g, NIGHT_ALBEDO_CEIL), minf(before.b, NIGHT_ALBEDO_CEIL), before.a)
+			var spec_before := sm.metallic_specular
+			var rough_before := sm.roughness
+			sm.albedo_color = after
+			sm.metallic_specular = minf(sm.metallic_specular, NIGHT_SPEC_CEIL)
+			sm.roughness = maxf(sm.roughness, NIGHT_ROUGH_FLOOR)
+			sm.metallic = 0.0
+			if before != after or spec_before != sm.metallic_specular or rough_before != sm.roughness:
+				changed += 1
+				print("[NIGHTCLAMP] node=%s tex=%s albedo=%.2f/%.2f/%.2f -> %.2f/%.2f/%.2f spec=%.2f->%.2f rough=%.2f->%.2f" % [gi.name, (String(sm.albedo_texture.resource_path).get_file() if sm.albedo_texture != null else "none"), before.r, before.g, before.b, after.r, after.g, after.b, spec_before, sm.metallic_specular, rough_before, sm.roughness])
+	print("[NIGHTCLAMP] materials clamped=%d" % changed)
 
 
 ## The ground and the streets read a shade bright for a night street: fifteen per cent off them,

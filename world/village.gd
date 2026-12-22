@@ -119,7 +119,10 @@ func _build_streets() -> void:
 		var mi := MeshInstance3D.new()
 		mi.name = nm
 		mi.mesh = plane
-		mi.material_override = RaadBuildings.pbr("cobblestone_05", Vector2(2.0, length * 0.35))
+		## Same repeat per metre in both directions, or the cobbles stretch along the street and the
+		## paving reads as wooden planks: 0.35 repeats a metre, the rate the curved ribbons already
+		## use, applied to the width as well as the length.
+		mi.material_override = RaadBuildings.pbr("cobblestone_05", Vector2(0.35 * 2.0 * half, length * 0.35))
 		mi.position = Vector3(mid.x, 0.02, mid.z)
 		mi.rotation.y = atan2(d.x, d.z)
 		add_child(mi)
