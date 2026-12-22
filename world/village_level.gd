@@ -308,7 +308,7 @@ func _lighting() -> void:
 	## cold 6500K ambient puts the stone back on the cold side of the frame, so the fire cards and
 	## the hero's key stay the only warm thing in it. Costs nothing: ambient is not a light pass.
 	env.ambient_light_color = Color(0.55, 0.68, 1.0)
-	env.ambient_light_energy = 0.34
+	env.ambient_light_energy = 0.74
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 0.86
 	env.adjustment_enabled = true
@@ -317,10 +317,16 @@ func _lighting() -> void:
 	env.glow_enabled = true
 	env.glow_intensity = 0.15
 	env.glow_bloom = 0.02
-	## No fog. Colouring the fog to the sky turned the far half of the frame into flat sky-blue
-	## whenever the player looked across the village, which reads as the world missing rather than
-	## as distance. The far edge is handled by keeping the lens inside the walls instead.
-	env.fog_enabled = false
+	## Depth fog that only touches the far end of the street: a colour just lighter than the sky,
+	## starting 70 m out and finishing at 240. The previous fog was dense enough to grey half the
+	## frame; with it off the village read as black instead. This is the middle: it separates the
+	## far houses from the night without washing the near ones out.
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_light_color = Color(0.21, 0.24, 0.31)
+	env.fog_depth_begin = 45.0
+	env.fog_depth_end = 210.0
+	env.fog_depth_curve = 1.2
 	env.fog_density = 0.0040
 	var we := WorldEnvironment.new()
 	we.name = "WorldEnvironment"

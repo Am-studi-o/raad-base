@@ -268,6 +268,17 @@ func _fort_place(piece: Node3D, pos: Vector3, yaw: float, target_len: float) -> 
 	b = _measure(node)
 	node.position = Vector3(pos.x, -b.position.y, pos.z)
 	_cool_stone(node)
+	## The fort kit ships flat surfaces, and a flat colour at night reads as blue cardboard. The
+	## walls and towers get the same weathered stone the houses wear, with the UV scale tied to the
+	## piece so the blocks stay the size they are on a house wall.
+	var stone_uv := Vector2(maxf(b.size.x, b.size.z) * 0.4, maxf(b.size.y, 0.6) * 0.4)
+	var stone_mat := RaadBuildings.pbr("old_stone_wall", stone_uv)
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m == null or m.mesh == null:
+			continue
+		for i in m.mesh.get_surface_count():
+			m.set_surface_override_material(i, stone_mat)
 	b = _measure(node, self)
 	var c := b.get_center()
 	var sz := b.size

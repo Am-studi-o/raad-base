@@ -212,6 +212,11 @@ func _physics_process(_delta):
 			
 	set_root_move(_delta)
 	move_and_slide()
+	## The map corner is where two wall boxes meet: a capsule pushed into that wedge has its slide
+	## cancelled on both axes and stands still while the player pushes. Keep the body half a metre
+	## inside the walls so the wedge is never reachable.
+	global_position.x = clampf(global_position.x, RaadSpec.MAP_MIN.x + 0.5, RaadSpec.MAP_MAX.x - 0.5)
+	global_position.z = clampf(global_position.z, RaadSpec.MAP_MIN.y + 0.5, RaadSpec.MAP_MAX.y - 0.5)
 	apply_gravity(_delta)
 	fall_check()
 	
