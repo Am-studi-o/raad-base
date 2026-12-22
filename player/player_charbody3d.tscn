@@ -1871,7 +1871,6 @@ external_skeleton = NodePath("../../knight_manny/GeneralSkeleton")
 transform = Transform3D(-4.37114e-08, -1, 0, 1, -4.37114e-08, 0, 0, 0, 1, 0, 0.095, 0.02)
 
 [node name="Shield" parent="GadgetSystem/LeftHand/HandPivot" instance=ExtResource("7_yp4e6")]
-transform = Transform3D(0.34202, 0, -0.939693, -0.195373, 0.978148, -0.07111, 0.919158, 0.207912, 0.334546, 0, 0, 0)
 
 [node name="HipBone" type="BoneAttachment3D" parent="GadgetSystem"]
 transform = Transform3D(1, 1.58652e-08, -1.83552e-10, -1.56653e-08, 0.985429, -0.170089, -2.51762e-09, 0.170089, 0.985429, 1.17221e-09, 1.06241, -0.00876003)
