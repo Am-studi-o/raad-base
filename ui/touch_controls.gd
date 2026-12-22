@@ -124,7 +124,7 @@ func _circle_gradient(center: Vector2, radius: float, top: Color, bottom: Color)
 		draw_rect(Rect2(center.x - half, center.y + y, half * 2.0, h + 0.5), top.lerp(bottom, t))
 
 func _draw_button(bname: String, at: Vector2, radius: float, s: float, font: Font, label: String) -> void:
-	var down := held.get(bname, false)
+	var down : bool = held.get(bname, false)
 	var center := at + (Vector2(0, 2.0 * s) if down else Vector2.ZERO)
 	var fill := PRESSED_FILL if down else BTN_FILL
 	var edge := PRESSED_EDGE if down else BTN_EDGE
