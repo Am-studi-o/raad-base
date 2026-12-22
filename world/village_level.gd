@@ -1366,9 +1366,10 @@ func _shot_mode() -> void:
 		cam.global_position = target + Vector3(-2.2, 1.9, -2.2)
 		cam.look_at(target + Vector3(0.0, 1.0, 0.0), Vector3.UP)
 	elif _arg("--gate") != "":
-		# the gate the main street runs through, seen from inside the town
-		cam.global_position = Vector3(-40.0, 3.6, 9.0)
-		cam.look_at(Vector3(-29.5, 6.0, 0.0), Vector3.UP)
+		# the gate the main street runs through, from nine metres inside the town and a step off the
+		# axis, so the arch fills the frame and the near fire stands in it rather than behind the lens
+		cam.global_position = Vector3(-13.0, 5.2, 3.2)
+		cam.look_at(Vector3(-29.5, 4.0, 0.0), Vector3.UP)
 	elif _arg("--arcade") != "":
 		# the arcade with no roof behind it, from the street side
 		cam.global_position = Vector3(7.0, 2.4, -6.0)
