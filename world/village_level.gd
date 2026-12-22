@@ -722,6 +722,9 @@ func _refine_front_enemy(e: Node3D) -> void:
 	if cam == null:
 		print("[VILLAGE] no camera: the front enemy keeps its default spot")
 		return
+	if player == null:
+		print("[VILLAGE] no player: the front enemy keeps its default spot")
+		return
 	var space := get_world_3d().direct_space_state
 	if space == null:
 		print("[VILLAGE] no physics space: the front enemy keeps its default spot")
@@ -816,21 +819,6 @@ func _node_screen_box(cam: Camera3D, node: Node3D) -> Rect2:
 			found = true
 	if not found:
 		return Rect2(Vector2.ZERO, Vector2.ZERO)
-	return Rect2(lo, hi - lo)
-
-
-## A body's screen rectangle: the four corners of a box around it, projected. The centre alone says
-## nothing about whether a shoulder or a button is covering it.
-func _screen_box(cam: Camera3D, feet: Vector3, half_width: float, height: float) -> Rect2:
-	var lo := Vector2(INF, INF)
-	var hi := Vector2(-INF, -INF)
-	for sx in [-1.0, 1.0]:
-		for sy in [0.0, height]:
-			for sz in [-1.0, 1.0]:
-				var w: Vector3 = feet + cam.global_transform.basis.x * (half_width * sx) + Vector3(0, sy, 0) + cam.global_transform.basis.z * (half_width * sz)
-				var sp2: Vector2 = cam.unproject_position(w)
-				lo = Vector2(minf(lo.x, sp2.x), minf(lo.y, sp2.y))
-				hi = Vector2(maxf(hi.x, sp2.x), maxf(hi.y, sp2.y))
 	return Rect2(lo, hi - lo)
 
 
