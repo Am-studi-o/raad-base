@@ -1,10 +1,13 @@
 extends Node3D
-## The exported sword's blade reads as a thin grey line at night: its metallic and roughness
-## come from a packed ORM texture that leaves the steel almost matte, so nothing catches the
-## hero light. Give the steel surfaces a real sheen and leave iron, gold and leather alone.
+## The exported sword's own materials read as a dark wire at night, and a flat metallic factor
+## with no environment probe turned it into a black blob with one blown highlight. Lift the base
+## colour, keep the packed metallic/roughness maps for the file's own detail, and use moderate
+## factors on every surface of the sword so the steel reads as metal instead of a stick.
 
-const STEEL_METALLIC := 0.8
-const STEEL_ROUGHNESS := 0.35
+const METALLIC := 0.35
+const ROUGHNESS := 0.45
+## Multiplies the albedo texture, so above 1.0 brightens it rather than tinting it down.
+const ALBEDO_GAIN := Color(1.4, 1.4, 1.45)
 
 func _ready() -> void:
 	for node in find_children("*", "MeshInstance3D", true, false):
@@ -13,10 +16,9 @@ func _ready() -> void:
 			continue
 		for i in mi.mesh.get_surface_count():
 			var src := mi.get_active_material(i)
-			if src is BaseMaterial3D and src.resource_name.to_lower().contains("steel"):
+			if src is BaseMaterial3D:
 				var mat := (src as BaseMaterial3D).duplicate() as BaseMaterial3D
-				mat.metallic = STEEL_METALLIC
-				mat.roughness = STEEL_ROUGHNESS
-				mat.metallic_texture = null
-				mat.roughness_texture = null
+				mat.metallic = METALLIC
+				mat.roughness = ROUGHNESS
+				mat.albedo_color = ALBEDO_GAIN
 				mi.set_surface_override_material(i, mat)
