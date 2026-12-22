@@ -107,7 +107,12 @@ func _follow_target(new_target):
 		## The shoulder offset is a lateral shift in metres: at 0.6 m of arm it swings
 		## the hero right out of a phone frame, so scale it with the usable arm length.
 		if camera_3d:
-			camera_3d.h_offset = 0.6 * clamp(get_hit_length() / 2.0, 0.0, 1.0)
+			## A portrait viewport is narrower than the arm is long, so the same lateral
+			## shift pushes the hero past the left edge. Fade the offset out as the
+			## viewport gets taller than it is wide; landscape keeps the full offset.
+			var vp_size = get_viewport().get_visible_rect().size
+			var aspect = vp_size.x / max(vp_size.y, 1.0)
+			camera_3d.h_offset = 0.6 * clamp(get_hit_length() / 2.0, 0.0, 1.0) * min(1.0, aspect)
 
 #### STRAFE / TARGET CAM LOGIC ####
 ## this section ties heavily into using an optional targeting system node.
