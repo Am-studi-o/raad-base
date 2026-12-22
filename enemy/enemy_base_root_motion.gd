@@ -69,6 +69,7 @@ var target : Node3D
 var anim_length : float = 0.5
 
 var _player : Node3D
+var _light_rig = null
 var _spawn_position : Vector3
 ## Timestamps, not counters: the cooldown and the post-hit lock must hold even on a frame where
 ## the brain is not ticking physics (a paused enemy, a test holding it still).
@@ -329,7 +330,14 @@ func _set_state(new_state: int) -> void:
 func _update_bar(distance: float) -> void:
 	if health_system == null:
 		return
-	health_system.set_bar_visible(current_state != state.DEAD and distance <= detect_range and health_system.claim_bar(distance))
+	## One bar and one key light for the whole fight: both go to the enemy closest to the hero.
+	var claimed := health_system.claim_bar(distance)
+	var alive := current_state != state.DEAD
+	health_system.set_bar_visible(alive and distance <= detect_range and claimed)
+	if _light_rig == null:
+		_light_rig = get_node_or_null("EnemyLight")
+	if _light_rig != null:
+		_light_rig.set_enabled(alive and claimed)
 
 
 func _face(direction: Vector3, delta: float) -> void:

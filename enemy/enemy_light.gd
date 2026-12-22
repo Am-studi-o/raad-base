@@ -7,13 +7,8 @@ extends Node
 
 @export var light_energy : float = 1.15
 @export var light_range : float = 7.0
-## A cold edge from behind. The helmet has a dark wooden building behind it at night and without
-## this the silhouette and the wall are the same value.
-@export var rim_energy : float = 0.3
-
 var _host : Node3D
 var _light : SpotLight3D
-var _rim : SpotLight3D
 
 
 func _ready() -> void:
@@ -26,16 +21,10 @@ func _ready() -> void:
 	_light.spot_range = light_range
 	_light.spot_angle_attenuation = 1.2
 	_light.shadow_enabled = false
+	## Off until the brain says this is the enemy the player is looking at. One enemy light in the
+	## whole level: on GL Compatibility every extra light is a pass on every fragment it touches.
+	_light.visible = false
 	add_child(_light)
-	_rim = SpotLight3D.new()
-	_rim.name = "EnemyRim"
-	_rim.light_energy = rim_energy
-	_rim.light_color = Color(0.72, 0.84, 1.0)
-	_rim.spot_angle = 52.0
-	_rim.spot_range = 6.0
-	_rim.spot_angle_attenuation = 1.0
-	_rim.shadow_enabled = false
-	add_child(_rim)
 
 
 func _physics_process(_delta: float) -> void:
@@ -49,6 +38,9 @@ func _physics_process(_delta: float) -> void:
 	## +basis.z is the camera's own backward vector, so the light always sits on the viewer's side.
 	_light.global_position = chest + basis.z * 2.2 + basis.x * 0.7 + Vector3(0.0, 1.5, 0.0)
 	_light.look_at(chest, Vector3.UP)
-	## -basis.z is in front of the body from the viewer's side, so the rim sits behind it.
-	_rim.global_position = chest - basis.z * 2.4 + Vector3(0.0, 1.3, 0.0)
-	_rim.look_at(chest, Vector3.UP)
+
+
+## The brain switches this on for the one enemy that owns the health bar.
+func set_enabled(on: bool) -> void:
+	if _light != null:
+		_light.visible = on

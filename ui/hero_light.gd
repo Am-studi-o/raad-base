@@ -23,15 +23,9 @@ func _ready() -> void:
 	key_light.shadow_enabled = false
 	add_child(key_light)
 
-	rim_light = SpotLight3D.new()
-	rim_light.name = "HeroRim"
-	rim_light.light_energy = 0.9
-	rim_light.light_color = Color(0.72, 0.84, 1.0)
-	rim_light.spot_angle = 50.0
-	rim_light.spot_range = 8.0
-	rim_light.spot_angle_attenuation = 1.0
-	rim_light.shadow_enabled = false
-	add_child(rim_light)
+	## The cold rim is gone on purpose: on the web the renderer is GL Compatibility, where every
+	## light is a forward pass on every fragment. One key on the viewer's side carries the hero; the
+	## rim was the second most expensive pixel in the level and the least visible.
 
 func _find_player() -> void:
 	var nodes := get_tree().get_nodes_in_group("player")
@@ -53,6 +47,3 @@ func _physics_process(_delta: float) -> void:
 	# key: above, on the camera side, slightly to the viewer's right
 	key_light.global_position = chest + basis.z * 2.4 + basis.x * 0.9 + Vector3(0, 1.7, 0)
 	key_light.look_at(chest, Vector3.UP)
-	# rim: behind the hero from the camera's point of view, cold, gives the silhouette an edge
-	rim_light.global_position = chest - basis.z * 2.6 + Vector3(0, 1.4, 0)
-	rim_light.look_at(chest, Vector3.UP)

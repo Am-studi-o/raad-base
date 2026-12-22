@@ -119,12 +119,18 @@ func build() -> void:
 	stand.position = Vector3(0.0, 0.02 * size, 0.0)
 	add_child(stand)
 
+	## The flame cards are additive and unshaded, so they glow on their own. The point light that used
+	## to sit here lit the cobbles around the fire, and on a GL Compatibility renderer that pool of
+	## light cost more than every flame in the street put together. It stays as a node, switched off,
+	## so the flicker code below still runs and the light can be turned back on in one place.
 	light = OmniLight3D.new()
+	light.name = "FireLight"
 	light.light_color = Color(1.0, 0.55, 0.22)
 	light.light_energy = 2.4 * size
 	light.omni_range = 13.0 * size
 	light.shadow_enabled = false
 	light.position = Vector3(0, 1.1 * size, 0)
+	light.visible = false
 	add_child(light)
 
 

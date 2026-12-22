@@ -163,7 +163,7 @@ func _lighting() -> void:
 	var moon := DirectionalLight3D.new()
 	moon.name = "Moon"
 	moon.light_color = Color(0.55, 0.62, 0.85)
-	moon.light_energy = 0.16
+	moon.light_energy = 0.30
 	moon.rotation = Vector3(deg_to_rad(-12.0), deg_to_rad(-40.0), 0.0)
 	moon.shadow_enabled = true
 	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
@@ -172,24 +172,10 @@ func _lighting() -> void:
 	moon.directional_shadow_max_distance = 80.0
 	add_child(moon)
 
-	var fill := DirectionalLight3D.new()
-	fill.name = "Fill"
-	fill.light_color = Color(0.30, 0.42, 0.85)
-	fill.light_energy = 0.08
-	fill.rotation = Vector3(deg_to_rad(-18.0), deg_to_rad(140.0), 0.0)
-	fill.shadow_enabled = false
-	add_child(fill)
-
-	var rim := DirectionalLight3D.new()
-	rim.name = "Rim"
-	rim.light_color = Color(0.66, 0.78, 1.0)
-	rim.light_energy = 1.05
-	rim.rotation = Vector3(deg_to_rad(-22.0), deg_to_rad(150.0), 0.0)
-	rim.shadow_enabled = false
-	# layer 2 is ground cover: grass and brush take the moon and the fill, never this rim, which is
-	# strong enough (1.05) to turn a blade edge into a white spark at distance
-	rim.light_cull_mask = 0xFFFFF & ~(1 << 1)
-	add_child(rim)
+	## Fill and rim used to sit here. On the web the renderer is GL Compatibility: every light is a
+	## forward pass on every fragment it touches, and these two were the two most expensive pixels in
+	## the level for the least visible difference. Sun and moon carry the scene now, and their energy
+	## is raised to keep the same overall level.
 
 
 func _build_world() -> void:
@@ -336,17 +322,8 @@ func _weather_player() -> void:
 					mi.set_surface_override_material(i, s2)
 			done += 1
 	print("[VILLAGE] player_surfaces_recoloured=%d" % done)
-	# one small cold key on the player only: the iron has to catch an edge or he reads as another
-	# dark body. Range is short, so it lights him and the cobbles at his feet, nothing else.
-	var key := OmniLight3D.new()
-	key.name = "PlaceholderKey"
-	key.light_color = Color(0.78, 0.86, 1.0)
-	key.light_energy = 1.6
-	key.omni_range = 3.4
-	key.omni_attenuation = 1.4
-	key.shadow_enabled = false
-	key.position = Vector3(0.0, 2.3, 0.6)
-	player.add_child(key)
+	## The hero's key light is the camera-relative one in ui/hero_light.gd. This second, static omni
+	## on his chest was a duplicate cost: two lights doing the same job on the same pixels.
 
 
 ## The base puts the item slot at the lower left, where the touch stick lives: on a 390x844 phone the
