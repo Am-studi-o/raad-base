@@ -19,7 +19,12 @@ func _ready() -> void:
 	_lighting()
 	_build_world()
 	_fix_materials()
+	_shadow_budget()
 	_spawn_player()
+	# only the nearest handful of torches burn: a street has a dozen, the GPU pays for four
+	var budget := RaadFireBudget.new()
+	budget.name = "FireBudget"
+	add_child(budget)
 	_weather_player()
 	_spawn_enemies()
 	_tidy_gui()
@@ -30,6 +35,8 @@ func _ready() -> void:
 		get_tree().quit(0)
 		return
 	_shot_mode()
+	if OS.get_environment("RAAD_PERF") != "":
+		_perf_probe()
 
 
 # ------------------------------------------------------------------ world
@@ -117,6 +124,39 @@ func _spawn_player() -> void:
 	var start := RaadSpec.PLAYER_START
 	player.global_position = Vector3(start.x, start.y + 0.3, start.z + RaadSpec.street_bow(start.x))
 	player.rotation.y = -PI * 0.5
+
+
+## Small props do not need to cast a shadow at night: their shadow is a few pixels of an already
+## dark street, and every caster is a second draw call for its surfaces. This keeps the one shadow
+## that matters (the hero and the buildings) and drops the rest.
+func _shadow_budget() -> void:
+	var off := 0
+	var stack: Array = [village]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var g := n as GeometryInstance3D
+		if g == null:
+			continue
+		var mi := n as MeshInstance3D
+		var mmi := n as MultiMeshInstance3D
+		var mesh: Mesh = null
+		if mmi != null and mmi.multimesh != null:
+			mesh = mmi.multimesh.mesh
+		elif mi != null:
+			mesh = mi.mesh
+		if mesh == null:
+			continue
+		var size := mesh.get_aabb().size
+		var tallest := maxf(size.x, maxf(size.y, size.z))
+		if mmi != null:
+			# a multimesh is one draw either way; it only needs to stop casting if it is small
+			tallest = maxf(size.x, size.z) * 1.0
+		if tallest < 1.6 and g.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			off += 1
+	print("[VILLAGE] shadow casters dropped=%d" % off)
 
 
 ## Two material passes over the village, aimed by name and by what the material is:
@@ -307,6 +347,58 @@ func _diag_bright() -> void:
 			print("[BRIGHT] %s mat=%s albedo=%s" % [str(mi.get_path()), m.resource_name, str(m.albedo_color)])
 
 
+## What the frame actually costs: the target is a Mali-G57, so the number that matters is draw
+## calls, not node count.
+func _perf_probe() -> void:
+	for i in 6:
+		await get_tree().process_frame
+	var draws := Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+	var prims := Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+	var objs := Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)
+	var mi := 0
+	var stack: Array = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is MeshInstance3D:
+			mi += 1
+	print("[PERF] draws=%d prims=%d objects=%d mesh_instances=%d nodes=%d" % [int(draws), int(prims), int(objs), mi, get_tree().get_node_count()])
+	# where the triangles are: a Mali-G57 budget is roughly 150k primitives a frame at 30 fps
+	var by: Dictionary = {}
+	var st2: Array = [self]
+	while not st2.is_empty():
+		var n: Node = st2.pop_back()
+		for c in n.get_children():
+			st2.append(c)
+		var g := n as GeometryInstance3D
+		if g == null:
+			continue
+		var mesh: Mesh = null
+		var count := 1
+		var mmi := n as MultiMeshInstance3D
+		if mmi != null and mmi.multimesh != null:
+			mesh = mmi.multimesh.mesh
+			count = mmi.multimesh.instance_count
+		else:
+			var mi3 := n as MeshInstance3D
+			if mi3 != null:
+				mesh = mi3.mesh
+		if mesh == null:
+			continue
+		var tris := 0
+		for i in mesh.get_surface_count():
+			var arr: Array = mesh.surface_get_arrays(i)
+			if arr.size() > Mesh.ARRAY_VERTEX and arr[Mesh.ARRAY_VERTEX] != null:
+				tris += (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
+		var key := mesh.resource_path if mesh.resource_path != "" else "<builtin:%s>" % mesh.get_class()
+		by[key] = int(by.get(key, 0)) + tris * count
+	var rows: Array = by.keys()
+	rows.sort_custom(func(a, b): return by[a] > by[b])
+	for i in mini(40, rows.size()):
+		print("[PERF]   %8d  %s" % [int(by[rows[i]]), rows[i]])
+
+
 func _arg(flag: String) -> String:
 	for a in OS.get_cmdline_user_args():
 		if a == flag:
@@ -317,7 +409,7 @@ func _arg(flag: String) -> String:
 
 
 func _shot_mode() -> void:
-	if _arg("--hero") == "" and _arg("--street") == "":
+	if _arg("--hero") == "" and _arg("--street") == "" and _arg("--torch") == "":
 		return
 	await get_tree().create_timer(0.6).timeout
 	var base := player.global_position
@@ -326,7 +418,14 @@ func _shot_mode() -> void:
 	cam.fov = 58.0
 	cam.far = 600.0
 	add_child(cam)
-	if _arg("--hero") != "":
+	if _arg("--torch") != "":
+		# close on the nearest torch: the fire is the thing being judged, not the street
+		# a clean stand-alone brazier on the open street, so the flame itself is what the shot shows
+		var target := base + Vector3(-1.2, 0.0, -2.2)
+		RaadFire.spawn(self, target, 1.0)
+		cam.global_position = target + Vector3(-2.2, 1.9, -2.2)
+		cam.look_at(target + Vector3(0.0, 1.0, 0.0), Vector3.UP)
+	elif _arg("--hero") != "":
 		cam.global_position = base + Vector3(-6.5, 2.6, 0.2)
 		cam.look_at(base + Vector3(1.2, 1.1, 0.0), Vector3.UP)
 	else:

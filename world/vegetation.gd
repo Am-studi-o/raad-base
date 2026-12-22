@@ -213,7 +213,10 @@ func _scatter_brush() -> void:
 	var shrub := _mesh("res://assets/nature/shrub_dry_a.obj")
 	var shrub2 := _mesh("res://assets/nature/shrub_dry_b.obj")
 	var tree := _mesh("res://assets/nature/tree_dead_a.obj")
-	var rock := _mesh("res://assets/nature/rock_medium.obj")
+	# the scatter stones are the cheap mesh: rock_medium is 1280 triangles, and 220 of those alone
+	# were a quarter of the whole frame's primitives on a phone
+	var rock := _mesh("res://assets/nature/rock_small.obj")
+	var boulder := _mesh("res://assets/nature/rock_medium.obj")
 	var rubble := _mesh("res://assets/nature/rubble_pile.obj")
 	var smat := _foliage("res://assets/nature/shrub_512.png", Color(0.24, 0.30, 0.15), 0.0, 0.0, true)
 	var rmat := StandardMaterial3D.new()
@@ -224,12 +227,15 @@ func _scatter_brush() -> void:
 	var ss := _grass_spots(320, 76.0)
 	var ss2 := _grass_spots(240, 76.0)
 	var rs := _grass_spots(220, 80.0)
+	var bs := _grass_spots(10, 26.0)
 	var ts := _grass_spots(110, 76.0)
-	var rbs := _grass_spots(90, 60.0)
+	var rbs := _grass_spots(46, 60.0)
 	_multimesh_h(shrub, smat, ss, 0.55, 1.05, "shrub_a", GROUND_LAYER)
 	_multimesh_h(shrub2, smat, ss2, 0.45, 0.95, "shrub_b", GROUND_LAYER)
 	_multimesh_h(rock, rmat, rs, 0.30, 0.75, "rock", GROUND_LAYER)
 	_multimesh_h(rubble, rmat, rbs, 0.45, 0.95, "rubble", GROUND_LAYER)
+	# ten hero boulders stay high-poly, close enough to the street that the silhouette matters
+	_multimesh_h(boulder, rmat, bs, 0.9, 1.8, "boulder", GROUND_LAYER)
 	_multimesh_h(tree, tmat, ts, 4.6, 7.8, "tree")
 	shrub_count = ss.size() + ss2.size()
 	rock_count = rs.size() + rbs.size()

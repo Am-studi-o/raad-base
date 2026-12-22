@@ -2,7 +2,7 @@ class_name RaadFireBudget
 extends Node
 ## Runs only the nearest fires. A street can hold a dozen torches; the GPU pays for four.
 
-const LIMIT := 4
+const LIMIT := 6
 
 var camera: Camera3D
 

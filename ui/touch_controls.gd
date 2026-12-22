@@ -7,7 +7,7 @@ extends Control
 
 const STICK_RADIUS := 74.0
 const KNOB_RADIUS := 32.0
-const BTN_RADIUS := 34.0
+const BTN_RADIUS := 38.0
 const LOOK_SENS := 0.0045
 
 var move_touch := -1
@@ -49,8 +49,8 @@ func _relayout() -> void:
 	queue_redraw()
 
 func _apply_camera_framing(vp: Vector2) -> void:
-	## Portrait phones crop the hero with the stock framing; widen the FOV, pull the
-	## spring arm in and cut the over-the-shoulder offset so he sits near centre.
+	## Portrait phones crop the hero with the stock 75 deg FOV; widen it and drop
+	## the camera a little so the character reads against the wall.
 	var cam = _find_cam()
 	if cam == null:
 		return
@@ -58,15 +58,11 @@ func _apply_camera_framing(vp: Vector2) -> void:
 	if camera == null:
 		return
 	if vp.y > vp.x:
-		camera.fov = 80.0
-		cam.spring_length = 3.2
-		cam.aim_spring_length = 1.8
-		camera.h_offset = 0.15
+		camera.fov = 88.0
+		cam.spring_length = 4.6
 	else:
 		camera.fov = 75.0
-		cam.spring_length = 2.6
-		cam.aim_spring_length = 1.2
-		camera.h_offset = 0.6
+		cam.spring_length = 3.5
 
 func _vp() -> Vector2:
 	return get_viewport().get_visible_rect().size
@@ -81,12 +77,12 @@ func _buttons() -> Dictionary:
 	var h := vp.y
 	var s := _btn_scale()
 	var d := {}
-	var c1 = w - 78.0 * s
-	var c2 = w - 168.0 * s
-	var r1 = h - 120.0 * s
-	var r2 = h - 220.0 * s
-	var r3 = h - 320.0 * s
-	var r4 = h - 420.0 * s
+	var c1 = w - 80.0 * s
+	var c2 = w - 175.0 * s
+	var r1 = h - 130.0 * s
+	var r2 = h - 210.0 * s
+	var r3 = h - 290.0 * s
+	var r4 = h - 370.0 * s
 	d["attack"] = Vector2(c1, r1)
 	d["guard"] = Vector2(c2, r1)
 	d["dodge"] = Vector2(c1, r2)
@@ -107,17 +103,13 @@ func _draw() -> void:
 	for bname in btns:
 		var bp : Vector2 = btns[bname]
 		var r : float = BTN_RADIUS * s
-		var col := Color(0, 0, 0, 0.18)
+		var col := Color(0, 0, 0, 0.35)
 		if held.get(bname, false):
-			col = Color(0.9, 0.25, 0.2, 0.55)
+			col = Color(0.9, 0.25, 0.2, 0.6)
 		draw_circle(bp, r, col)
-		draw_arc(bp, r, 0.0, TAU, 40, Color(1, 1, 1, 0.28), 2.0)
+		draw_arc(bp, r, 0.0, TAU, 40, Color(1, 1, 1, 0.45), 2.0)
 		if font:
-			draw_string(font, bp + Vector2(-13, 5), labels.get(bname, bname), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.75))
-
-## Public so test harnesses and automation press the real button centres.
-func button_positions() -> Dictionary:
-	return _buttons()
+			draw_string(font, bp + Vector2(-15, 6), labels.get(bname, bname), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.9))
 
 func _find_cam():
 	if follow_cam and is_instance_valid(follow_cam):
@@ -171,11 +163,8 @@ func _input(event: InputEvent) -> void:
 		if event.pressed:
 			var btns := _buttons()
 			var hit := ""
-			var best := BTN_RADIUS * _btn_scale() * 1.15
 			for bname in btns:
-				var d : float = pos.distance_to(btns[bname])
-				if d <= best:
-					best = d
+				if pos.distance_to(btns[bname]) <= BTN_RADIUS * _btn_scale() * 1.2:
 					hit = bname
 			if hit != "":
 				button_touches[event.index] = hit

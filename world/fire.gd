@@ -58,7 +58,7 @@ func build() -> void:
 	var cq := QuadMesh.new()
 	cq.size = Vector2(0.85 * size, 1.45 * size)
 	card.mesh = cq
-	var sh := load("res://scripts/flame_card.gdshader") as Shader
+	var sh := load("res://assets/shaders/flame_card.gdshader") as Shader
 	if sh != null:
 		var sm := ShaderMaterial.new()
 		sm.shader = sh

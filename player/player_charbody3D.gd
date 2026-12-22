@@ -231,7 +231,6 @@ func _input(_event:InputEvent):
 				use_gadget()
 					
 			elif _event.is_action_pressed("use_gadget_light"):
-				_guard_log("input use_gadget_light pressed secondary=%s state=%d on_floor=%s" % [str(secondary_action), current_state, str(is_on_floor())])
 				if secondary_action:
 					use_gadget()
 				else:
@@ -256,7 +255,6 @@ func _input(_event:InputEvent):
 			end_sprint()
 				
 	if _event.is_action_released("use_gadget_light"):
-		_guard_log("input use_gadget_light released secondary=%s" % str(secondary_action))
 		if not secondary_action:
 			end_guard()
 
@@ -407,22 +405,14 @@ func item_change():
 	item_change_ended.emit(current_item)
 	slowed = false
 	
-## Opt-in diagnostic: run the game with --guard-log to trace the guard/parry path.
-func _guard_log(msg: String) -> void:
-	if OS.get_cmdline_args().has("--guard-log"):
-		print("[GUARD] ", msg)
-
 func start_guard(): # Guarding, and for a short window, parring is possible
-	_guard_log("start_guard() state=%d on_floor=%s busy=%s" % [current_state, str(is_on_floor()), str(busy)])
 	slowed = true
 	guarding = true
 	parry_active = true
 	await get_tree().create_timer(parry_window).timeout
 	parry_active = false
-	_guard_log("parry window closed, guarding=%s" % str(guarding))
 	
 func end_guard():
-	_guard_log("end_guard() guarding was %s" % str(guarding))
 	guarding = false
 	parry_active = false
 	slowed = false

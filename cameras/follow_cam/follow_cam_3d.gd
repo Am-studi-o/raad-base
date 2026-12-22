@@ -99,11 +99,8 @@ func _follow_target(new_target):
 	if new_target:
 		var target_position = new_target.global_position
 		target_position.y += vertical_offset
-		## Snap to the target on the horizontal plane so the hero never drifts to
-		## the edge of frame while walking; keep a little smoothing on Y only.
-		global_position.x = target_position.x
-		global_position.z = target_position.z
-		global_position.y = lerp(global_position.y, target_position.y, .5)
+		var lerp_to_position = lerp(global_position, target_position,.07)
+		global_position = lerp_to_position
 
 #### STRAFE / TARGET CAM LOGIC ####
 ## this section ties heavily into using an optional targeting system node.

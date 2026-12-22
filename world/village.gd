@@ -353,6 +353,7 @@ func _kit_house(width: float, seed_value: int) -> Node3D:
 		return null
 	var root := Node3D.new()
 	root.name = "House"
+	root.set_meta("kit_house", true)
 	var piece := packed.instantiate() as Node3D
 	if path.contains("/village_kit/"):
 		piece.rotation.x = -PI * 0.5
@@ -718,7 +719,7 @@ func _build_landmarks() -> void:
 
 func _build_torches() -> void:
 	# Torches along the rows the player walks first: a post, a flame and a real light.
-	var rows := [0, 1, 3]
+	var rows := [0, 1, 2, 3]
 	for idx in rows:
 		var s: Dictionary = RaadSpec.STREETS[idx]
 		var a: Vector3 = s["a"]
@@ -728,14 +729,14 @@ func _build_torches() -> void:
 		var length := d.length()
 		var dir := d.normalized()
 		var side := Vector3(-dir.z, 0, dir.x)
-		var t := 9.0
+		var t := 7.0
 		var k := 0
 		while t < length - 4.0:
 			var sgn: float = 1.0 if (k % 2 == 0) else -1.0
 			var p: Vector3 = a + dir * t + side * (half + 0.5) * sgn
 			p.z += RaadSpec.street_bow(p.x)
 			_torch(p)
-			t += 16.0
+			t += 11.0
 			k += 1
 
 
@@ -748,29 +749,10 @@ func _torch(pos: Vector3) -> void:
 	post.position = pos + Vector3(0, 1.05, 0)
 	add_child(post)
 
-	var flame := MeshInstance3D.new()
-	var flame_mesh := SphereMesh.new()
-	flame_mesh.radius = 0.13
-	flame_mesh.height = 0.34
-	flame.mesh = flame_mesh
-	var flame_mat := StandardMaterial3D.new()
-	flame_mat.albedo_color = Color(1.0, 0.62, 0.22)
-	flame_mat.emission_enabled = true
-	flame_mat.emission = Color(1.0, 0.55, 0.18)
-	flame_mat.emission_energy_multiplier = 3.0
-	flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	flame.material_override = flame_mat
-	flame.position = pos + Vector3(0, 2.2, 0)
-	add_child(flame)
-
-	var light := OmniLight3D.new()
-	light.light_color = Color(1.0, 0.66, 0.32)
-	light.light_energy = 2.2
-	light.omni_range = 11.0
-	light.omni_attenuation = 1.4
-	light.shadow_enabled = false
-	light.position = pos + Vector3(0, 2.3, 0)
-	add_child(light)
+	# the head is the ported fire system: moving flame, smoke, sparks and a flickering light. The old
+	# glowing ball read as a lantern bulb, not as fire.
+	var fire := RaadFire.spawn(self, pos + Vector3(0, 2.02, 0), 0.95)
+	fire.name = "TorchFire"
 	props += 1
 
 

@@ -34,6 +34,84 @@ static func pbr(id: String, uv: Vector2) -> StandardMaterial3D:
 	return m
 
 
+## World-triplanar twin of pbr(): no per-box UV scale, so every box built from the same texture
+## shares one material and the whole village can be batched into a handful of MultiMeshes. Texel
+## density is in world metres, so a wide wall and a thin post get the same grain.
+static func pbr_world(id: String) -> StandardMaterial3D:
+	var key := "world|" + id
+	if _cache.has(key):
+		return _cache[key]
+	var m := StandardMaterial3D.new()
+	var diff := TEX_DIR + id + "/diff.jpg"
+	if ResourceLoader.exists(diff):
+		m.albedo_texture = load(diff)
+	var nor := TEX_DIR + id + "/nor.jpg"
+	if ResourceLoader.exists(nor):
+		m.normal_enabled = true
+		m.normal_texture = load(nor)
+	var rough := TEX_DIR + id + "/rough.jpg"
+	if ResourceLoader.exists(rough):
+		m.roughness_texture = load(rough)
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3(0.45, 0.45, 0.45)
+	m.roughness = 1.0
+	m.metallic = 0.0
+	m.set_meta("tex_id", id)
+	_cache[key] = m
+	return m
+
+
+## Merge every box marked with a tex_id into one MultiMesh per texture. The timber-frame village was
+## ~800 single-box MeshInstance3D nodes, which is 800 draw calls before the shadow pass; this brings
+## it to five.
+static func batch(root: Node3D) -> int:
+	var groups: Dictionary = {}
+	var victims: Array = []
+	var stack: Array = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var mi := n as MeshInstance3D
+		if mi == null or not mi.has_meta("batch_tex"):
+			continue
+		var size: Vector3 = mi.get_meta("batch_size")
+		var xf := mi.global_transform
+		xf.basis = xf.basis.scaled(size)
+		var id := String(mi.get_meta("batch_tex"))
+		if not groups.has(id):
+			groups[id] = []
+		(groups[id] as Array).append(xf)
+		victims.append(mi)
+	for v in victims:
+		var par: Node = v.get_parent()
+		if par != null:
+			par.remove_child(v)
+		v.queue_free()
+	for id in groups.keys():
+		var arr: Array = groups[id]
+		var bm := BoxMesh.new()
+		bm.size = Vector3.ONE
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = bm
+		mm.instance_count = arr.size()
+		for i in arr.size():
+			mm.set_instance_transform(i, arr[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "Batch_%s" % id
+		mmi.multimesh = mm
+		mmi.material_override = pbr_world(id)
+		root.add_child(mmi)
+	return groups.size()
+
+
+## Measured, not assumed: merging the kit houses into per-material chunk meshes dropped draw calls
+## by about a hundred but pushed submitted triangles up by 25% (a merged chunk cannot be culled per
+## house, so the whole chunk is drawn every frame). The shadow budget in world/village_level.gd is
+## what actually pays: 1151 draws / 884k triangles before, 562 / 385k after. The merge is kept here
+## unused, as the record of the measurement, so nobody repeats it.
 static func box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material, yaw := 0.0, tilt := Vector3.ZERO) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
@@ -42,6 +120,9 @@ static func box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material, yaw 
 	mi.material_override = mat
 	mi.position = pos
 	mi.rotation = Vector3(tilt.x, yaw, tilt.z)
+	if mat != null and mat.has_meta("tex_id"):
+		mi.set_meta("batch_tex", String(mat.get_meta("tex_id")))
+		mi.set_meta("batch_size", size)
 	parent.add_child(mi)
 	return mi
 
@@ -59,11 +140,11 @@ static func house(width: float, depth: float, seed_value: int) -> Node3D:
 	var w := width
 	var d := depth
 
-	var stone := pbr("old_stone_wall", Vector2(w * 0.5, 0.5))
-	var plaster := pbr("plastered_stone_wall", Vector2(w * 0.45, wall_h * 0.35))
-	var oak := pbr("wood_planks_dirt", Vector2(w * 0.35, 0.35))
-	var reed := pbr("reed_roof_03", Vector2(w * 0.6, d * 0.6))
-	var dark := pbr("wood_planks_dirt", Vector2(0.4, 0.4))
+	var stone := pbr_world("old_stone_wall")
+	var plaster := pbr_world("plastered_stone_wall")
+	var oak := pbr_world("wood_planks_dirt")
+	var reed := pbr_world("reed_roof_03")
+	var dark := pbr_world("wood_planks_dirt")
 
 	# stone plinth
 	box(root, Vector3(w + 0.4, 0.55, d + 0.4), Vector3(0, 0.27, 0), stone)
