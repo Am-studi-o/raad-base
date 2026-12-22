@@ -7,9 +7,10 @@ import { chromium } from 'playwright';
 const URL = process.env.SMOKE_URL || 'https://am-studi-o.github.io/raad-base/';
 const DARK_LIMIT = Number(process.env.SMOKE_DARK_LIMIT || '0.90');
 const errors = [];
+const camLines = [];
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); if (m.text().includes('[CAM]')) camLines.push(m.text()); });
 page.on('pageerror', e => errors.push('pageerror: ' + (e && e.message ? e.message : String(e))));
 
 const shot = async (path) => {
@@ -96,7 +97,8 @@ const lines = [
   `console/page errors: ${errors.length}`,
   `dark pixels: ${(dark * 100).toFixed(1)}% (limit ${(DARK_LIMIT * 100).toFixed(0)}%, reported)`,
   `frame ms: ${frameMs > 0 ? frameMs.toFixed(2) : 'n/a'} (headless server Chrome, not a phone)`,
-  `stick drag changed the frame: ${moved}`
+  `stick drag changed the frame: ${moved}`,
+  ...camLines.slice(-4)
 ];
 for (const e of errors.slice(0, 40)) lines.push('  ' + e);
 const summary = lines.join('\n');
