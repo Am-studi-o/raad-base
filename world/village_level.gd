@@ -401,6 +401,7 @@ func _spawn_player() -> void:
 		## half sky and one building block. This shows the street with houses on both sides.
 		(arm as Node3D).rotation.y = -PI * 0.5 - 0.25
 		(arm as Node3D).rotation.x = -0.10
+	_dress_hero()
 	if OS.get_environment("RAAD_SPAWNPROBE") != "":
 		_spawn_probe(start)
 	if OS.get_environment("RAAD_PROPPROBE") != "":
@@ -698,6 +699,51 @@ func _fix_materials() -> void:
 ## The base's placeholder hero is a cartoon character. Until the retargeted hero lands this pulls
 ## its surfaces toward weathered iron - material overrides only, on the instantiated player, so no
 ## protected file and nothing that has to be undone when the real model arrives.
+## Raad, as the world can dress him without touching the base's player scene: the knight mesh
+## that scene ships with is a hooded figure in a pale rose cloak - the rose is what read as a
+## purple dress in every frame, and it is the single loudest wrong thing on the hero. Per surface,
+## on the atlas the mesh already carries:
+##   cloth -> the torn cloak and the hood in dark navy (the user's own description of Raad)
+##   metal -> weathered iron, darker and rougher than the pack's polished steel
+##   skin  -> the hood (this model carries no head under it) and the hands, both dark
+## Everything here is a material override on the instantiated player, so the base file stays intact.
+const HERO_TINT := {
+	"knight_cloth": Color(0.30, 0.34, 0.46),
+	"knight_metal": Color(0.52, 0.54, 0.58),
+	## The pale surface is the hood itself, not skin: the model has no head under it. Tinted dark
+	## it reads as a dark cowl, which is the closest this mesh gets to a face at gameplay distance.
+	"knight_skin": Color(0.34, 0.31, 0.30),
+}
+
+
+func _dress_hero() -> void:
+	var stack: Array = [player]
+	var done := 0
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var src := mi.get_active_material(i) as StandardMaterial3D
+			if src == null:
+				continue
+			var key := String(src.resource_name).to_lower()
+			if not HERO_TINT.has(key):
+				continue
+			var m := src.duplicate() as StandardMaterial3D
+			if m == null:
+				continue
+			m.albedo_color = m.albedo_color * (HERO_TINT[key] as Color)
+			m.roughness = maxf(m.roughness, 0.85)
+			m.metallic = minf(m.metallic, 0.35)
+			mi.set_surface_override_material(i, m)
+			done += 1
+	print("[HERO] surfaces_dressed=%d" % done)
+
+
 func _weather_player() -> void:
 	var shader := load("res://world/placeholder_iron.gdshader") as Shader
 	var stack: Array = [player]
