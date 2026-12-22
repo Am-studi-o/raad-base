@@ -70,6 +70,9 @@ var anim_length : float = 0.5
 
 var _player : Node3D
 var _light_rig = null
+## Milliseconds since this enemy spawned; see _tick_idle().
+var _spawn_ms := 0
+const SPAWN_GRACE_MS := 6000
 var _spawn_position : Vector3
 ## Timestamps, not counters: the cooldown and the post-hit lock must hold even on a frame where
 ## the brain is not ticking physics (a paused enemy, a test holding it still).
@@ -89,6 +92,7 @@ var gravity = ProjectSettings.get_setting("physics/3d/default_gravity")
 
 
 func _ready() -> void:
+	_spawn_ms = Time.get_ticks_msec()
 	if animation_tree:
 		animation_tree.animation_measured.connect(_on_animation_measured)
 
@@ -144,6 +148,11 @@ func _physics_process(delta: float) -> void:
 func _tick_idle(distance: float) -> void:
 	velocity.x = 0.0
 	velocity.z = 0.0
+	## A spawn grace: an enemy that spawns four metres from the hero and notices him on the first
+	## frame kills a player who is still reading the screen. Six seconds of standing still, then the
+	## fight starts. No combat number is touched.
+	if Time.get_ticks_msec() - _spawn_ms < SPAWN_GRACE_MS:
+		return
 	if distance <= detect_range:
 		_set_state(state.CHASE)
 

@@ -207,6 +207,9 @@ func _perf_overlay() -> void:
 	var timer := Timer.new()
 	timer.wait_time = 0.25
 	timer.autostart = true
+	## The readout has to keep ticking while the world is frozen with ?pause=1, otherwise the one
+	## frame a frozen test can look at has no numbers on it.
+	timer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(timer)
 	timer.timeout.connect(func():
 		var fps := Performance.get_monitor(Performance.TIME_FPS)
