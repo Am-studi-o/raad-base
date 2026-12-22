@@ -40,9 +40,16 @@ func _ready() -> void:
 	if OS.get_environment("RAAD_BENCH") != "":
 		_bench()
 		return
+	get_tree().create_timer(4.0).timeout.connect(func(): _perf_report())
 	if OS.has_feature("web"):
 		var q := String(JavaScriptBridge.eval("window.location.search", true))
 		_front_cam = q.contains("cam=front")
+		if q.contains("pause=1"):
+			## ?pause=1 freezes the world after the first frames so a test agent can measure the
+			## controls against a frame that does not change by itself.
+			await get_tree().create_timer(1.5).timeout
+			get_tree().paused = true
+			print("[VILLAGE] pause=1: world paused")
 		if _front_cam:
 			var cam := player.find_child("FollowCam", true, false)
 			if cam:
@@ -339,6 +346,60 @@ func _hud_top(vp: Vector2, slot: Control) -> float:
 	return bottom
 
 
+## Prints why an enemy may be invisible: where it stands, whether the ground is above it, how many
+## meshes it actually carries, and whether anything stands between it and the camera.
+func _diag_enemy(e: Node3D) -> void:
+	if e == null or not is_instance_valid(e):
+		return
+	var p := e.global_position
+	var meshes := e.find_children("*", "MeshInstance3D", true, false).size()
+	var space := get_world_3d().direct_space_state
+	var ground := "none"
+	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, p.y + 20.0, p.z), Vector3(p.x, p.y - 5.0, p.z))
+	var hit := space.intersect_ray(q)
+	if not hit.is_empty():
+		ground = "%.2f" % hit.position.y
+	var blocked := "clear"
+	var cam := player.find_child("Camera3D", true, false)
+	if cam:
+		var c := cam as Camera3D
+		var to := p + Vector3(0, 1.0, 0)
+		var q2 := PhysicsRayQueryParameters3D.create(c.global_position, to)
+		q2.exclude = [player.get_rid()] if player is CollisionObject3D else []
+		var h2 := space.intersect_ray(q2)
+		if not h2.is_empty():
+			blocked = "%s at %.1f m" % [str(h2.collider.name), c.global_position.distance_to(h2.position)]
+	var line := "[ENEMY-DIAG] pos=%s y=%.2f ground=%s meshes=%d cam_block=%s cam=%s" % [str(p), p.y, ground, meshes, blocked, "yes" if cam else "no"]
+	print(line)
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.__enemy=%s" % JSON.stringify(line), true)
+
+
+## One-off render cost report: draw calls, primitives, nodes and lights, so the frame budget can be
+## argued from numbers instead of a feeling.
+func _perf_report() -> void:
+	var lights := 0
+	var meshes := 0
+	var stack: Array = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is Light3D:
+			lights += 1
+		if n is MeshInstance3D or n is MultiMeshInstance3D:
+			meshes += 1
+	var line := "[PERF] draw_calls=%d primitives=%d nodes=%d meshes=%d lights=%d video_mem=%.1fMB" % [
+		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+		Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+		meshes, lights,
+		Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0]
+	print(line)
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.__perf=%s" % JSON.stringify(line), true)
+
+
 func _spawn_enemies() -> void:
 	var group := Node3D.new()
 	group.name = "Enemies"
@@ -348,19 +409,24 @@ func _spawn_enemies() -> void:
 		var e := ENEMY_SCENE.instantiate()
 		e.name = "Enemy%d" % (i + 1)
 		group.add_child(e)
-		var a := deg_to_rad(-30.0 + 30.0 * i)
+		var a := deg_to_rad(-15.0 + 15.0 * i)
 		e.global_position = Vector3(base.x + cos(a) * 4.0, 0.2, base.z + RaadSpec.street_bow(base.x) + sin(a) * 4.0)
 		if "default_target" in e:
 			e.default_target = player
-	## One enemy down the street, in the camera's line of sight at spawn and turned to face the
-	## hero. Without it the textures on the other three can only be judged after a chase.
+	## One enemy on the camera's own axis, close enough that a portrait frame cannot miss it: at
+	## 390x844 the horizontal field is about 39 degrees, so anything past +-1.4 m of the axis at
+	## 4 m falls outside the picture. Placed from the player's forward vector, not from a guess at
+	## which way the street runs.
+	var fwd := -player.global_transform.basis.z
+	var spot := player.global_position + fwd * 7.0
 	var front := ENEMY_SCENE.instantiate()
 	front.name = "EnemyFront"
 	group.add_child(front)
-	front.global_position = Vector3(base.x + 9.0, 0.2, base.z + RaadSpec.street_bow(base.x + 9.0))
-	front.rotation.y = PI * 0.5
+	front.global_position = Vector3(spot.x, player.global_position.y + 0.2, spot.z)
+	front.rotation.y = player.rotation.y + PI
 	if "default_target" in front:
 		front.default_target = player
+	get_tree().create_timer(1.0).timeout.connect(func(): _diag_enemy(front))
 
 
 # ------------------------------------------------------------------ shots
