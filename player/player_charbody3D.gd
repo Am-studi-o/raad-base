@@ -1,26 +1,35 @@
 extends CharacterBody3D
 
-## The clip library addresses bones as %GeneralSkeleton:<Bone>. Godot's importer names the hero's
-## skeleton node "Skeleton3D", so every track misses silently and the hero stands at rest. Rename
-## it before any child's _ready runs, and hide the glb's own weapon/shield attachment nodes so the
-## scene's sword and shield are the only ones drawn.
+## The clip library addresses every bone as %GeneralSkeleton:<Bone>. Godot's glTF importer names
+## the hero's skeleton node "Skeleton3D", so all ~9500 tracks miss silently and the hero stands at
+## rest with no error at all. Rewrite the track paths to the skeleton's real node name before the
+## first playback, and hide the glb's own Weapon/Shield attachment nodes so the scene's sword and
+## shield are the only ones drawn.
 func _bind_hero_rig() -> void:
+	var sk: Skeleton3D = null
 	for n in find_children("*", "Skeleton3D", true, false):
-		var sk := n as Skeleton3D
-		if sk.name != "GeneralSkeleton":
-			sk.name = "GeneralSkeleton"
-		sk.unique_name_in_owner = true
-		for hand_name in ["RightHand", "LeftHand"]:
-			var hand := sk.find_child(hand_name, true, false)
-			if hand == null:
-				continue
-			for extra in hand.get_children():
-				if extra.name in ["Weapon", "Shield"]:
-					(extra as Node3D).visible = false
+		sk = n as Skeleton3D
 		break
-
-func _enter_tree() -> void:
-	_bind_hero_rig()
+	if sk == null:
+		return
+	var sk_name := String(sk.name)
+	var ap := find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if ap != null:
+		for lib_name in ap.get_animation_library_list():
+			var lib := ap.get_animation_library(lib_name)
+			for anim_name in lib.get_animation_list():
+				var anim := lib.get_animation(anim_name)
+				for i in anim.get_track_count():
+					var path := String(anim.track_get_path(i))
+					if path.begins_with("%GeneralSkeleton:"):
+						anim.track_set_path(i, NodePath(sk_name + ":" + path.substr(17)))
+	for hand_name in ["RightHand", "LeftHand"]:
+		var hand := sk.find_child(hand_name, true, false)
+		if hand == null:
+			continue
+		for extra in hand.get_children():
+			if extra.name in ["Weapon", "Shield"] and extra is Node3D:
+				(extra as Node3D).visible = false
 
 @onready var sensor_cast : ShapeCast3D
 @export var animation_tree : AnimationTree
@@ -139,6 +148,7 @@ enum state {FREE,STATIC,CLIMB}
 signal changed_state(new_state: state)
 
 func _ready():
+	_bind_hero_rig()
 	if animation_tree:
 		animation_tree.animation_measured.connect(_on_animation_measured)
 		

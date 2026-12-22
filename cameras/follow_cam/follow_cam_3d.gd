@@ -99,8 +99,15 @@ func _follow_target(new_target):
 	if new_target:
 		var target_position = new_target.global_position
 		target_position.y += vertical_offset
-		var lerp_to_position = lerp(global_position, target_position,.07)
-		global_position = lerp_to_position
+		## Snap horizontally so the camera never flies in from its scene position
+		## during the first second after a spawn; keep a little smoothing on Y.
+		global_position.x = target_position.x
+		global_position.z = target_position.z
+		global_position.y = lerp(global_position.y, target_position.y, .2)
+		## The shoulder offset is a lateral shift in metres: at 0.6 m of arm it swings
+		## the hero right out of a phone frame, so scale it with the usable arm length.
+		if camera_3d:
+			camera_3d.h_offset = 0.6 * clamp(get_hit_length() / 2.0, 0.0, 1.0)
 
 #### STRAFE / TARGET CAM LOGIC ####
 ## this section ties heavily into using an optional targeting system node.
