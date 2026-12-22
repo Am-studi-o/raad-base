@@ -1,221 +1,383 @@
 extends CharacterBody3D
 
-@export var group_name :String = "targets"
-var gravity = ProjectSettings.get_setting("physics/3d/default_gravity")
-@onready var nav_agent_3d = $NavigationAgent3D
-@onready var animation_tree = $AnimationTree
-@onready var anim_length = .5
+## The crow enemy's brain. One state machine, five states:
+##
+##   IDLE   -> standing on its spawn, no movement. Notices the hero inside `detect_range`.
+##   CHASE  -> walks at the hero at `speed`, turning to face him.
+##   ATTACK -> stops, faces the hero, plays the swing. The blade only hurts between
+##             `hit_window_start` and `hit_window_end` of the clip, once per swing.
+##   HURT   -> the swing that just landed knocks it back and interrupts it; it cannot act again
+##             until the reaction ends.
+##   DEAD   -> leaves the `targets` group, loses its collision, plays the death clip (or falls on
+##             its side if there is no clip), and is freed after `death_despawn`.
+##
+## All numbers come from combat/combat_config.gd and can also be overridden per instance in the
+## inspector. The scene's own animation tree is left in charge of the animation; this script only
+## tells it which state it is in (enemy/enemy_root_anim_tree.gd).
 
-@export var speed :float = 4.0
-@onready var direction : Vector3 = Vector3.ZERO
+@export var group_name : String = "targets"
+## The group the hero is in (the player scene puts itself there).
+@export var player_group : String = "player"
 
-@export var target_sensor : Area3D 
-@export var target : Node3D
-## Use for pathfinding, it will return to following this default target after
-## giving up a chase. Most commonly this is a pathfollow node, following a Path.
-## if left blank, then the default target is simply the same locationw here this
-## enemy spawns.
+@export var target_sensor : Area3D
 @export var health_system : HealthSystem
-
+## Kept so the level can keep pointing an enemy at a node; the fight itself is driven by distance.
 @export var default_target : Node3D
-@onready var spawn_location : Marker3D = Marker3D.new()
-@export var combat_range :float = 2
-@onready var combat_timer : Timer = $CombatTimer
-@onready var chase_timer = $ChaseTimer
+## Kept for compatibility with the template's scene; the death path below does not use the
+## physical-bone ragdoll any more, because a body that is still simulating bones cannot be
+## guaranteed to be off-screen before the despawn timer fires.
+@export var ragdoll_death : bool = false
 
-@onready var hurt_cool_down = Timer.new() # while running, player can't be hurt
-@export var ragdoll_death :bool = true
-@onready var general_skeleton = $mannyquin/godot_rig/GeneralSkeleton
+@export_group("Senses and movement")
+@export var detect_range : float = CombatConfig.DETECT_RANGE
+@export var speed : float = CombatConfig.CHASE_SPEED
+@export var combat_range : float = CombatConfig.ATTACK_RANGE
+@export var attack_cooldown : float = CombatConfig.ATTACK_COOLDOWN
 
-signal hurt_started
-signal damage_taken
-signal parried_started
-signal death_started
-signal attack_started
-signal retreat_started
+@export_group("Attack")
+@export var hit_window_start : float = CombatConfig.HIT_WINDOW_START
+@export var hit_window_end : float = CombatConfig.HIT_WINDOW_END
 
-@onready var current_state = state.FREE : set = update_current_state # Enemy states controlled by enum PlayerStates
+@export_group("Reactions")
+@export var hurt_time : float = CombatConfig.HURT_TIME
+@export var hurt_lock_time : float = CombatConfig.HURT_LOCK
+@export var knockback : float = CombatConfig.KNOCKBACK
+@export var knockback_time : float = CombatConfig.KNOCKBACK_TIME
+@export var flash_time : float = CombatConfig.FLASH_TIME
+@export var hit_stop_time : float = CombatConfig.HITSTOP_TIME
+@export var death_despawn : float = CombatConfig.DEATH_DESPAWN
+
 enum state {
-	FREE,
+	IDLE,
 	CHASE,
-	COMBAT,
 	ATTACK,
+	HURT,
 	DEAD
 }
-signal state_changed
+
+signal state_changed(new_state)
+signal attack_started
+signal hurt_started
+signal damage_taken(by_what)
+signal parried_started
+signal death_started
+## Kept so anything still listening to the template's signal keeps compiling.
+signal retreat_started
+
+var current_state : int = state.IDLE
+var target : Node3D
+var anim_length : float = 0.5
+
+var _player : Node3D
+var _spawn_position : Vector3
+## Timestamps, not counters: the cooldown and the post-hit lock must hold even on a frame where
+## the brain is not ticking physics (a paused enemy, a test holding it still).
+var _next_attack_at := 0.0
+var _attack_started_at := 0.0
+var _hurt_lock_until := 0.0
+var _hurt_left := 0.0
+var _attack_elapsed := 0.0
+var _attack_len : float = CombatConfig.ATTACK_LENGTH_FALLBACK
+var _hit_landed := false
+var _knock_tween : Tween
+
+@onready var animation_tree : AnimationTree = get_node_or_null("AnimationTree")
+@onready var anim_player : AnimationPlayer = get_node_or_null("mannyquin/AnimationPlayer")
+@onready var _skin : Node = get_node_or_null("mannyquin")
+var gravity = ProjectSettings.get_setting("physics/3d/default_gravity")
 
 
-func _ready():
+func _ready() -> void:
 	if animation_tree:
 		animation_tree.animation_measured.connect(_on_animation_measured)
-	
-	hurt_cool_down.one_shot = true
-	hurt_cool_down.wait_time = .4
-	add_child(hurt_cool_down)
-	
+
 	add_to_group(group_name)
 	collision_layer = 5
+
 	if target_sensor:
-		target_sensor.target_spotted.connect(_on_target_spotted)
-		target_sensor.target_lost.connect(_on_target_lost)
-	
+		if target_sensor.has_signal("target_spotted"):
+			target_sensor.target_spotted.connect(_on_target_spotted)
+
 	if health_system:
 		health_system.died.connect(death)
 
-	combat_timer.timeout.connect(_on_combat_timer_timeout)
-	chase_timer.timeout.connect(_on_chase_timer_timeout)
-	
-	set_default_target()
-	
-	
-func _process(delta):
-	apply_gravity(delta)
+	_spawn_position = global_position
+	_player = _find_player()
+	target = _player if _player else default_target
+	current_state = state.IDLE
+
+
+# ---------------------------------------------------------------- main loop
+
+func _physics_process(delta: float) -> void:
 	if current_state == state.DEAD:
+		_apply_gravity(delta)
+		if not _knockback_running():
+			move_and_slide()
 		return
-	rotate_character()
-	navigation()
-	free_movement(delta)
-	evaluate_state()
-	
-func free_movement(delta):
-	#set_quaternion(get_quaternion() * animation_tree.get_root_motion_rotation())
-	var rate : float # imiates directional change acceleration rate
-	if is_on_floor():
-		rate = .5
-	else:
-		rate = .1
-	var new_velocity = get_quaternion() * animation_tree.get_root_motion_position() / delta
 
-	if is_on_floor():
-		velocity.x = move_toward(velocity.x, new_velocity.x, rate)
-		velocity.y = move_toward(velocity.y, new_velocity.y, rate)
-		velocity.z = move_toward(velocity.z, new_velocity.z, rate)
-	else:
-		velocity.x = move_toward(velocity.x, calc_direction().x * speed, rate)
-		velocity.z = move_toward(velocity.z, calc_direction().z * speed, rate)
-		
-	move_and_slide()
-		
-func calc_direction() -> Vector3 :
-	var new_direction = global_transform.basis.z
-	return new_direction
-	
-func update_current_state(_new_state):
-	current_state = _new_state
-	state_changed.emit(_new_state)
-		
-func navigation():
-	if target:
-		nav_agent_3d.target_position = target.global_position
-		var new_dir = (nav_agent_3d.get_next_path_position() - global_position).normalized()
-		new_dir *= Vector3(1,0,1) # strip the y value so enemy stays at current level
-		direction = new_dir
-		
-func rotate_character():
-	var rate = .2
-	var new_direction = global_position.direction_to(nav_agent_3d.get_next_path_position())
-	var current_rotation = global_transform.basis.get_rotation_quaternion()
-	var target_rotation = current_rotation.slerp(Quaternion(Vector3.UP, atan2(new_direction.x, new_direction.z)), rate)
-	global_transform.basis = Basis(target_rotation)
+	_player = _refresh_player()
+	var distance := INF
+	var to_player := Vector3.ZERO
+	if _player:
+		to_player = _flat(_player.global_position - global_position)
+		distance = to_player.length()
 
-func evaluate_state(): ## depending on distance to target, run or walk
-	if target:
-		if target == default_target:
-			current_state = state.FREE
-		else:
-			if target:
-				var current_distance = global_position.distance_to(target.global_position)
-				if current_distance > combat_range:
-					current_state = state.CHASE
-				elif current_distance <= combat_range && current_state != state.COMBAT:
-					current_state = state.COMBAT
+	match current_state:
+		state.IDLE:
+			_tick_idle(distance)
+		state.CHASE:
+			_tick_chase(delta, distance, to_player)
+		state.ATTACK:
+			_tick_attack(delta, distance, to_player)
+		state.HURT:
+			_tick_hurt(delta)
 
-func _on_combat_timer_timeout():
-	if current_state == state.COMBAT:
-		combat_randomizer()
-			
-func combat_randomizer():
-	var random_choice = randi_range(1,10)
-	if random_choice <= 3:
-		retreat()
-	else:
-		attack()
-		
-func attack():
-	attack_started.emit()
-	
-func retreat(): # Back away for a period of time
-	retreat_started.emit()
-
-func set_default_target(): ## Creates a node to return to after patrolling if 
-	## no default target is set.
-	add_child(spawn_location)
-	spawn_location.top_level = true
-	spawn_location.global_position = to_global(Vector3(0,0,.2))
-	if not default_target:
-		default_target = spawn_location
-	if !target:
-		target = default_target
-
-func _on_target_spotted(_spotted_target): # Updates from a TargetSensor if a target is found.
-	if target != _spotted_target:
-		target = _spotted_target
-	chase_timer.start()
-	
-func _on_target_lost():
-	if is_instance_valid(target):
-		if is_instance_valid(chase_timer): # just trying to quiet some errors
-			chase_timer.start()
-
-func _on_chase_timer_timeout():
-	give_up()
-	
-func give_up():
-	await get_tree().create_timer(2).timeout
-	target = default_target
-	
-func apply_gravity(_delta):
-	if !is_on_floor():
-		velocity.y -= gravity * _delta
+	_apply_gravity(delta)
+	if not _knockback_running():
 		move_and_slide()
 
-func hit(_by_who, _by_what):
-	target = _by_who
-	if hurt_cool_down.is_stopped():
-		hurt_cool_down.start()
-		hurt_started.emit()
-		damage_taken.emit(_by_what)
-		
-func parried():
-	if hurt_cool_down.is_stopped():
-		hurt_cool_down.start()
-		parried_started.emit()
-	
-func death():
-	current_state = state.DEAD
-	hurt_cool_down.start(10)
+	_update_bar(distance)
+
+
+func _tick_idle(distance: float) -> void:
+	velocity.x = 0.0
+	velocity.z = 0.0
+	if distance <= detect_range:
+		_set_state(state.CHASE)
+
+
+func _tick_chase(delta: float, distance: float, to_player: Vector3) -> void:
+	if distance > detect_range * 1.5:
+		# the hero is long gone: go back to standing on the spawn
+		_set_state(state.IDLE)
+		return
+	_face(to_player, delta)
+	if distance <= combat_range and _now() >= _next_attack_at:
+		_start_attack()
+		return
+	var direction := to_player.normalized() if distance > 0.001 else -global_transform.basis.z
+	velocity.x = direction.x * speed
+	velocity.z = direction.z * speed
+
+
+func _tick_attack(delta: float, distance: float, to_player: Vector3) -> void:
+	velocity.x = 0.0
+	velocity.z = 0.0
+	_face(to_player, delta)
+	_attack_elapsed += delta
+
+	var window_open := _attack_elapsed >= _attack_len * hit_window_start \
+		and _attack_elapsed <= _attack_len * hit_window_end
+	if window_open and not _hit_landed and distance <= combat_range + CombatConfig.ATTACK_REACH_SLACK:
+		_land_hit()
+
+	if _attack_elapsed >= maxf(_attack_len, 0.05):
+		_set_state(state.CHASE if distance <= detect_range * 1.5 else state.IDLE)
+
+
+func _tick_hurt(delta: float) -> void:
+	velocity.x = 0.0
+	velocity.z = 0.0
+	_hurt_left -= delta
+	if _hurt_left <= 0.0:
+		_set_state(state.CHASE if _player else state.IDLE)
+
+
+# ---------------------------------------------------------------- attack
+
+func _start_attack() -> void:
+	_attack_elapsed = 0.0
+	_attack_started_at = _now()
+	_next_attack_at = _attack_started_at + attack_cooldown
+	_hit_landed = false
+	_attack_len = _measure_attack_clip()
+	_set_state(state.ATTACK)
+	attack_started.emit()
+
+
+## The moment the blade is live: this is the only place an enemy attack does damage.
+func _land_hit() -> void:
+	_hit_landed = true
+	if _player == null or not is_instance_valid(_player):
+		return
+	var info := EquipmentResource.new()
+	info.object_type = "SLASH"
+	info.power = CombatConfig.ENEMY_DAMAGE
+	if _player.has_method("hit"):
+		_player.hit(self, info)
+	HitStop.freeze(get_tree(), hit_stop_time)
+
+
+## Length of the clip the ATTACK tree is about to play, so the damage window sits inside the
+## animation instead of being a guessed number.
+func _measure_attack_clip() -> float:
+	if anim_player and anim_player.has_animation("MeleeLib/root-Slash1"):
+		var clip := anim_player.get_animation("MeleeLib/root-Slash1")
+		if clip and clip.length > 0.05:
+			return clip.length
+	if anim_length > 0.1:
+		return anim_length
+	return CombatConfig.ATTACK_LENGTH_FALLBACK
+
+
+# ---------------------------------------------------------------- damage
+
+## Called by the hero's equipment system when the sword's hitbox touches this body.
+func hit(_by_who, _by_what) -> void:
+	if current_state == state.DEAD or _now() < _hurt_lock_until:
+		return
+
+	damage_taken.emit(_by_what)
+	_flash()
+	_knock_back(_by_who)
+	HitStop.freeze(get_tree(), hit_stop_time)
+
+	# the damage may have just killed it: death() already ran and set DEAD
+	if current_state == state.DEAD:
+		return
+	if health_system and health_system.is_dead():
+		return
+
+	_hurt_lock_until = _now() + hurt_lock_time
+	_hurt_left = hurt_time
+	_set_state(state.HURT)
+	hurt_started.emit()
+
+
+func parried() -> void:
+	if current_state == state.DEAD or _now() < _hurt_lock_until:
+		return
+	_hurt_lock_until = _now() + hurt_lock_time
+	_hurt_left = hurt_time
+	_set_state(state.HURT)
+	parried_started.emit()
+
+
+func death() -> void:
+	if current_state == state.DEAD:
+		return
+	_set_state(state.DEAD)
 	remove_from_group(group_name)
-	if ragdoll_death:
-		apply_ragdoll()
-	else:
-		death_started.emit()
-	await get_tree().create_timer(4).timeout
+	collision_layer = 0
+	collision_mask = 0
+	for node in find_children("*", "CollisionShape3D", true, false):
+		(node as CollisionShape3D).set_deferred("disabled", true)
+	if health_system:
+		health_system.set_bar_visible(false)
+	if _knock_tween and _knock_tween.is_valid():
+		_knock_tween.kill()
+
+	death_started.emit()
+	await get_tree().create_timer(CombatConfig.DEATH_CLIP_GRACE).timeout
+	if not _death_clip_playing():
+		_fall_on_side()
+	await get_tree().create_timer(maxf(death_despawn - CombatConfig.DEATH_CLIP_GRACE, 0.1)).timeout
 	queue_free()
-	
 
-func apply_ragdoll():
-	general_skeleton.physical_bones_start_simulation()
-	animation_tree.active = false
-	
-	# if you want to stop the rag doll after a few seconds, uncomment this code.
-	await get_tree().create_timer(3).timeout
-	var bone_transforms = []
-	var bone_count = general_skeleton.get_bone_count()
-	for i in bone_count:
-		bone_transforms.append(general_skeleton.get_bone_global_pose(i))
-	general_skeleton.physical_bones_stop_simulation()
-	for i in bone_count:
-		general_skeleton.set_bone_global_pose_override(i, bone_transforms[i],1,true)
 
-func _on_animation_measured(_new_length):
-	anim_length = _new_length - .05 # offset slightly for the process frame
+func _death_clip_playing() -> bool:
+	if animation_tree == null:
+		return false
+	var playback := animation_tree.get("parameters/Movement/playback") as AnimationNodeStateMachinePlayback
+	return playback != null and playback.get_current_node() == "Dead"
+
+
+## No death clip: put the body on its side so a dead enemy never stands there looking alive.
+func _fall_on_side() -> void:
+	var model := get_node_or_null("mannyquin") as Node3D
+	if model == null:
+		return
+	var tween := create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(model, "rotation", Vector3(0.0, model.rotation.y, PI * 0.5), 0.35)
+	tween.tween_property(model, "position", model.position + Vector3(0.0, -0.25, 0.0), 0.35)
+
+
+func _flash() -> void:
+	if _skin and _skin.has_method("flash"):
+		_skin.flash(flash_time)
+
+
+func _knock_back(_from) -> void:
+	if knockback <= 0.0:
+		return
+	var direction := -global_transform.basis.z
+	if _from is Node3D and is_instance_valid(_from):
+		var away := _flat(global_position - (_from as Node3D).global_position)
+		if away.length() > 0.001:
+			direction = away.normalized()
+	if _knock_tween and _knock_tween.is_valid():
+		_knock_tween.kill()
+	_knock_tween = create_tween()
+	_knock_tween.tween_property(self, "global_position", global_position + direction * knockback, knockback_time)
+
+
+func _knockback_running() -> bool:
+	return _knock_tween != null and _knock_tween.is_valid() and _knock_tween.is_running()
+
+
+# ---------------------------------------------------------------- helpers
+
+func _set_state(new_state: int) -> void:
+	if current_state == new_state:
+		return
+	current_state = new_state
+	state_changed.emit(new_state)
+
+
+func _update_bar(distance: float) -> void:
+	if health_system == null:
+		return
+	health_system.set_bar_visible(current_state != state.DEAD and distance <= detect_range)
+
+
+func _face(direction: Vector3, delta: float) -> void:
+	if direction.length() < 0.001:
+		return
+	var target_yaw := atan2(direction.x, direction.z)
+	rotation.y = lerp_angle(rotation.y, target_yaw, clampf(delta * 8.0, 0.0, 1.0))
+
+
+func _now() -> float:
+	return float(Time.get_ticks_msec()) / 1000.0
+
+
+func _flat(v: Vector3) -> Vector3:
+	return Vector3(v.x, 0.0, v.z)
+
+
+func _apply_gravity(delta: float) -> void:
+	if is_on_floor():
+		velocity.y = 0.0
+	else:
+		velocity.y -= gravity * delta
+
+
+func _find_player() -> Node3D:
+	var found := get_tree().get_first_node_in_group(player_group)
+	return found as Node3D
+
+
+## Re-resolve the hero, and drop him entirely once he is dead: a corpse must not keep the enemy
+## swinging at it.
+func _refresh_player() -> Node3D:
+	if _player and is_instance_valid(_player):
+		var dead = _player.get("is_dead")
+		if dead is bool and dead == true:
+			if current_state == state.CHASE or current_state == state.ATTACK:
+				_set_state(state.IDLE)
+			return null
+		return _player
+	return _find_player()
+
+
+func _on_target_spotted(_spotted_target) -> void:
+	# The scene's own sensor is kept for compatibility, but detection is distance-based now, so a
+	# spotted target only refreshes the cached hero.
+	if _spotted_target and _spotted_target.is_in_group(player_group):
+		_player = _spotted_target
+
+
+func _on_animation_measured(new_length) -> void:
+	anim_length = new_length - 0.05

@@ -29,8 +29,14 @@ func _ready():
 ## Lookat a sensed body's direction, if there is a clean line of site
 ## return that node to be assigned as a target
 func eyeline_check():
-	if potential_target:
-		eyeline.look_at(potential_target.global_position + Vector3.UP,Vector3.UP,true)
+	if potential_target and is_instance_valid(potential_target):
+		var aim : Vector3 = potential_target.global_position + Vector3.UP
+		# a target directly overhead (or the body this sensor sits on) makes look_at degenerate and
+		# logs "target and up vectors are colinear" on every check: there is no line of sight to test
+		var flat : Vector3 = aim - eyeline.global_position
+		if absf(flat.x) < 0.001 and absf(flat.z) < 0.001:
+			return
+		eyeline.look_at(aim,Vector3.UP,true)
 		await get_tree().process_frame
 		if eyeline.is_colliding():
 			var new_vista = eyeline.get_collider()
@@ -41,6 +47,8 @@ func eyeline_check():
 ## When a player body is in the field of view, check if they're in
 ## the enemy's eyeline, and if so, mark them as the current target
 func _on_body_entered(_body):
+	if _body == player_node:
+		return
 	if _body.is_in_group(target_group_name):
 		potential_target = _body
 		checking_active = true

@@ -9,7 +9,7 @@
 script = ExtResource("2_15vxs")
 name = "Equipable Item"
 object_type = "SLASH"
-power = 1
+power = 25
 weight = 1
 value = 1
 

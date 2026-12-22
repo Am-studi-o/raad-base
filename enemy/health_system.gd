@@ -1,38 +1,47 @@
 extends Node
 class_name HealthSystem
 
-## A very crude health system. A 'hit' reporting node, (player or hit box, etc)
-## can emit a damaging signal, or healing signal. That signal shoul dpass the
-## the attacking node's information. This system checks for "node.power" of the attack
-## or healing effect, and then applies that to healing or hurting.
+## Health for the player and for the enemies. A 'hit reporting node' (the player root, the enemy
+## root) emits a damage signal that carries the attacking EquipmentResource; this node subtracts
+## that resource's `power` from the current health and reports the change.
+##
+## It can also own a small floating bar (the enemy's bar above its head): it shows the bar while
+## it is asked to (the enemy asks while the hero is in range) and for a moment after every hit.
 
-## It can also work with a "health bar controller" or enemies to show their
-## on-screen healthbar for a few seconds after being hit or healed.
-
-@export var total_health : int = 5
-@onready var current_health = total_health
+@export var total_health : int = CombatConfig.DEFAULT_MAX_HEALTH
 @export var hit_reporting_node : Node
-@export var damage_signal :String = "damage_taken"
+@export var damage_signal : String = "damage_taken"
 
 @export var heal_reporting_node : Node
 @export var heal_signal : String = "health_received"
 
 @export var health_bar_control : Node
-@export var show_time : float = 2
-var show_timer : Timer
+@export var show_time : float = 2.0
+## The reporting node's origin is at its feet, so the bar needs a head height or it draws on the
+## floor in front of the body.
+@export var bar_height : float = CombatConfig.ENEMY_BAR_HEIGHT
 
-signal health_updated
+var current_health : int = 0
+var show_timer : Timer
+## 0 = auto (the bar shows for a moment after a hit), 1 = forced on, -1 = forced off. The enemy
+## drives this every frame from its distance to the hero, and a forced off must beat the post-hit
+## timer, otherwise the bar keeps reappearing over a body that is out of range.
+var _bar_mode := 0
+var _dead := false
+
+signal health_updated(new_health)
 signal died
 
-func _ready():
+func _ready() -> void:
+	current_health = total_health
 	if hit_reporting_node:
 		if hit_reporting_node.has_signal(damage_signal):
-			hit_reporting_node.connect(damage_signal,_on_damage_signal)
+			hit_reporting_node.connect(damage_signal, _on_damage_signal)
 
 	if heal_reporting_node:
 		if heal_reporting_node.has_signal(heal_signal):
-			heal_reporting_node.connect(heal_signal,_on_health_signal)
-			
+			heal_reporting_node.connect(heal_signal, _on_health_signal)
+
 	if health_bar_control:
 		health_bar_control.hide()
 		show_timer = Timer.new()
@@ -40,36 +49,96 @@ func _ready():
 		show_timer.wait_time = show_time
 		show_timer.timeout.connect(_on_show_timer_timeout)
 		add_child(show_timer)
-		
-func _physics_process(_delta):
-	if show_timer:
-		if show_timer.time_left:
-			show_health()
-		
-func _on_damage_signal(_by_what):
-	#print("hurt by " + str(_by_what))
-	if health_bar_control:
+
+func _physics_process(_delta: float) -> void:
+	if health_bar_control == null:
+		return
+	if _bar_mode == 1:
+		_place_bar()
+		health_bar_control.show()
+	elif _bar_mode == -1:
+		health_bar_control.hide()
+	elif show_timer != null and show_timer.time_left > 0.0:
+		_place_bar()
+		health_bar_control.show()
+	else:
+		health_bar_control.hide()
+
+func _on_damage_signal(_by_what) -> void:
+	take_damage(_power_of(_by_what))
+
+func _on_health_signal(_by_what) -> void:
+	heal(_power_of(_by_what))
+
+## Only an EquipmentResource carries a damage number; anything else counts as zero rather than
+## reading a property off an unknown object.
+func _power_of(_by_what) -> int:
+	if _by_what is EquipmentResource:
+		return (_by_what as EquipmentResource).power
+	return 0
+
+## Direct damage entry point, for anything that already knows the number (no attack resource).
+func take_damage(amount: int) -> void:
+	if _dead or amount <= 0:
+		return
+	current_health = maxi(current_health - amount, 0)
+	if health_bar_control and show_timer:
 		show_timer.start()
-	var damage_power = _by_what.power
-	current_health -= damage_power
 	health_updated.emit(current_health)
 	if current_health <= 0:
+		_dead = true
 		died.emit()
 
-func _on_health_signal(_by_what):
-	if health_bar_control:
+func heal(amount: int) -> void:
+	if _dead or amount <= 0:
+		return
+	if health_bar_control and show_timer:
 		show_timer.start()
-	var healing_power = _by_what.power
-	current_health += healing_power
-	if current_health > total_health:
-		current_health = total_health
+	current_health = mini(current_health + amount, total_health)
 	health_updated.emit(current_health)
-	
-func show_health():
-	var current_camera = get_viewport().get_camera_3d()
-	var screenspace = current_camera.unproject_position(hit_reporting_node.global_position)
-	health_bar_control.position = screenspace 
+
+func is_dead() -> bool:
+	return _dead or current_health <= 0
+
+## 0..1, for HUD and for tests.
+func fraction() -> float:
+	if total_health <= 0:
+		return 0.0
+	return clampf(float(current_health) / float(total_health), 0.0, 1.0)
+
+## The enemy asks for this while the hero is in range: the bar stays up for as long as the flag is
+## on, and drops back to the "show after a hit" behaviour when it goes off.
+func set_bar_visible(on: bool) -> void:
+	_bar_mode = 1 if on else -1
+	if health_bar_control == null:
+		return
+	if on:
+		_place_bar()
+		health_bar_control.show()
+	else:
+		health_bar_control.hide()
+
+func reset() -> void:
+	_dead = false
+	current_health = total_health
+	health_updated.emit(current_health)
+
+func _place_bar() -> void:
+	if health_bar_control == null or hit_reporting_node == null:
+		return
+	var host := hit_reporting_node as Node3D
+	if host == null:
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var world := host.global_position + Vector3(0.0, bar_height, 0.0)
+	var screenspace := cam.unproject_position(world)
+	health_bar_control.position = screenspace
 	health_bar_control.show()
 
-func _on_show_timer_timeout():
-	health_bar_control.hide()
+func _on_show_timer_timeout() -> void:
+	if _bar_mode == 1:
+		return
+	if health_bar_control:
+		health_bar_control.hide()

@@ -78,6 +78,9 @@ signal gadget_started ## when the gadget attack starts
 @onready var parry_active = false
 ## How brief the perfect parry window is in seconds.
 @export var parry_window = .3
+## Floor for the post-hit cooldown: even if no new clip was measured, a hero cannot be hit twice in
+## the same instant.
+const MIN_HURT_LOCK := 0.35
 signal parry_started
 signal block_started
 
@@ -319,8 +322,61 @@ func _on_target_cleared():
 	strafing = false
 
 func attack():
-	trigger_event("attack_started")
-	_play_attack_clip()
+	if busy or dodging or is_dead or _attack_playing:
+		return
+	_measure_attack_clip()
+	busy = true
+	attack_started.emit()
+	_strike_after(anim_length * SWING_STRIKE_AT)
+	await _play_attack_clip()
+	event_finished.emit()
+	busy = false
+
+
+## When the swing is at its widest the blade is in front of the hero, and that is the one moment it
+## is allowed to hurt something. The blade's own Area3D is still live (equipment_system.gd), so a
+## swing that really touches a body damages it; this check is what makes the swing land when the
+## animation's own root motion has moved the hand past the target. Both paths hand the same
+## EquipmentResource to the same enemy, and the enemy's own post-hit lock stops one swing from
+## counting twice.
+func _strike_after(delay: float) -> void:
+	await get_tree().create_timer(maxf(delay, 0.01)).timeout
+	if is_dead:
+		return
+	_strike()
+
+func _strike() -> void:
+	var info := EquipmentResource.new()
+	info.object_type = "SLASH"
+	info.power = CombatConfig.SWORD_DAMAGE
+	var forward := global_transform.basis.z
+	forward.y = 0.0
+	if forward.length() < 0.001:
+		return
+	forward = forward.normalized()
+	for node in get_tree().get_nodes_in_group("targets"):
+		var body := node as Node3D
+		if body == null or not body.has_method("hit"):
+			continue
+		var to_body := body.global_position - global_position
+		to_body.y = 0.0
+		var distance := to_body.length()
+		if distance > CombatConfig.ATTACK_REACH or distance < 0.001:
+			continue
+		if forward.dot(to_body / distance) < cos(deg_to_rad(CombatConfig.ATTACK_HALF_ANGLE_DEG)):
+			continue
+		body.hit(self, info)
+
+## The sword's hitbox opens on a fraction of `anim_length` (see equipment_system.gd), so that value
+## has to be the length of the clip that is about to play. Leaving it at whatever animation started
+## last is how a swing can open its hitbox after the blade has already gone past.
+func _measure_attack_clip() -> void:
+	var ap := find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if ap == null or not ap.has_animation(ATTACK_CLIP):
+		return
+	var clip := ap.get_animation(ATTACK_CLIP)
+	if clip != null:
+		anim_length = maxf(clip.length - 0.05, 0.1)
 	
 func attack_strong():
 	if busy or dodging:
@@ -444,6 +500,8 @@ func use_gadget(): # emits to start the gadget, and runs some timers before stop
 	trigger_event("gadget_started")
 
 func hit(_who, _by_what):
+	if is_dead:
+		return
 	if hurt_cool_down.time_left > 0:
 		return
 	if parry_active:
@@ -465,17 +523,11 @@ func block():
 
 func parry():
 	parry_started.emit()
-	if animation_tree:
-		await animation_tree.animation_measured
-	await get_tree().create_timer(anim_length).timeout
-	hurt_cool_down.start(anim_length)
+	hurt_cool_down.start(maxf(anim_length, MIN_HURT_LOCK))
 
 func hurt():
 	hurt_started.emit() # before state change in case on ladder,etc
-	if animation_tree:
-		await animation_tree.animation_measured
-	hurt_cool_down.start(anim_length)
-	await get_tree().create_timer(anim_length).timeout
+	hurt_cool_down.start(maxf(anim_length, MIN_HURT_LOCK))
 
 func use_item():
 	slowed = true
@@ -488,13 +540,29 @@ func use_item():
 	await get_tree().create_timer(anim_length * .5).timeout
 	slowed = false
 
+## The base scene used to reload itself three seconds after death, which threw the player straight
+## back into the fight without ever letting him see that he lost. Now the card stays up and the
+## restart is the player's own choice (combat/death_screen.gd).
 func death():
+	if is_dead:
+		return
 	current_state = state.STATIC
 	hurt_cool_down.start(10)
 	is_dead = true
+	velocity = Vector3.ZERO
 	death_started.emit()
-	await get_tree().create_timer(3).timeout
-	get_tree().reload_current_scene()
+	_show_death_screen()
+
+func _show_death_screen() -> void:
+	var host := get_tree().current_scene
+	if host == null or host.has_node("DeathScreen"):
+		return
+	var screen_script := load("res://combat/death_screen.gd") as Script
+	if screen_script == null:
+		return
+	var screen := screen_script.new() as Node
+	screen.name = "DeathScreen"
+	host.add_child(screen)
 		
 func system_visible(_system_node,_new_toggle):
 		if _system_node:
@@ -579,6 +647,9 @@ func calc_direction() -> Vector3 :
 
 ## The animation tree never travels in this scene, so the attack is played straight on the
 ## AnimationPlayer: the clip runs once, then playback returns to the idle clip.
+const ATTACK_CLIP := "MeleeLib/SlashL1"
+## Where in the swing the blade is in front of the hero, as a fraction of the clip.
+const SWING_STRIKE_AT := 0.45
 var _attack_playing := false
 
 func _play_attack_clip() -> void:
@@ -587,10 +658,10 @@ func _play_attack_clip() -> void:
 	var ap := find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if ap == null:
 		return
-	if not ap.has_animation("MeleeLib/SlashL1"):
+	if not ap.has_animation(ATTACK_CLIP):
 		return
 	_attack_playing = true
-	ap.play("MeleeLib/SlashL1")
+	ap.play(ATTACK_CLIP)
 	await ap.animation_finished
 	_attack_playing = false
 	if ap.has_animation("MeleeLib/LightIdle"):

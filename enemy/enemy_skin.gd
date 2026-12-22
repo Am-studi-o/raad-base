@@ -2,15 +2,52 @@ extends Node3D
 ## Gives every surface of the enemy body one PBR material from assets/enemies.
 ## Metallic stays at or below 0.45 on purpose: with only a dark sky to reflect, a material close
 ## to a pure metal renders as a black silhouette no matter how good its albedo is.
+##
+## The material is duplicated once per enemy, so the red hit flash (flash()) only ever tints the
+## body that was actually struck instead of every crow in the village.
 
 @export var skin : StandardMaterial3D
+
+var _material : StandardMaterial3D
+var _flash_left := 0.0
 
 func _ready() -> void:
 	if skin == null:
 		return
+	_material = skin.duplicate() as StandardMaterial3D
+	if _material == null:
+		return
+	_material.emission_enabled = false
 	for node in find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi == null or mi.mesh == null:
 			continue
 		for i in mi.mesh.get_surface_count():
-			mi.set_surface_override_material(i, skin)
+			mi.set_surface_override_material(i, _material)
+	set_process(false)
+
+
+## Tint the body red for `seconds`. Called by the brain on every hit that lands.
+func flash(seconds: float) -> void:
+	if _material == null:
+		return
+	_material.emission_enabled = true
+	_material.emission = CombatConfig.FLASH_COLOR
+	_material.emission_energy_multiplier = CombatConfig.FLASH_ENERGY
+	_flash_left = maxf(seconds, 0.0)
+	set_process(true)
+
+
+func is_flashing() -> bool:
+	return _flash_left > 0.0
+
+
+func _process(delta: float) -> void:
+	if _flash_left <= 0.0:
+		return
+	_flash_left -= delta
+	if _flash_left > 0.0:
+		return
+	if _material != null:
+		_material.emission_enabled = false
+	set_process(false)
