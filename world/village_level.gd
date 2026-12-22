@@ -758,11 +758,14 @@ func _fix_materials() -> void:
 ##   skin  -> the hood (this model carries no head under it) and the hands, both dark
 ## Everything here is a material override on the instantiated player, so the base file stays intact.
 const HERO_TINT := {
-	"knight_cloth": Color(0.30, 0.34, 0.46),
-	"knight_metal": Color(0.52, 0.54, 0.58),
+	## Dark leather, not the pale lavender the mesh shipped with: value 0.12 keeps the layer
+	## contrast the cloak has while sitting in a world whose mean is 51.7.
+	"knight_cloth": Color(0.13, 0.11, 0.10),
+	## Dark steel. At 0.52 the metal surfaces measured 195+ and read as flat white patches.
+	"knight_metal": Color(0.30, 0.31, 0.34),
 	## The pale surface is the hood itself, not skin: the model has no head under it. Tinted dark
 	## it reads as a dark cowl, which is the closest this mesh gets to a face at gameplay distance.
-	"knight_skin": Color(0.34, 0.31, 0.30),
+	"knight_skin": Color(0.28, 0.26, 0.25),
 }
 
 
