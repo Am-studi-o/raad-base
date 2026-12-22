@@ -35,6 +35,7 @@ var look_target : Node3D
 signal target_cleared
 
 var current_cam_buffer = true
+var _portrait := false
 
 
 ## PORTRAIT: on a phone-shaped viewport the arm is shorter than the hero is tall and the frame
@@ -43,8 +44,9 @@ var current_cam_buffer = true
 func _apply_framing() -> void:
 	var vp_size = get_viewport().get_visible_rect().size
 	var aspect = vp_size.x / max(vp_size.y, 1.0)
-	if aspect < 1.0:
-		spring_length = 3.5
+	_portrait = aspect < 1.0
+	if _portrait:
+		spring_length = 2.7
 		vertical_offset = 1.7
 		if camera_3d:
 			camera_3d.fov = 80.0
@@ -134,7 +136,8 @@ func _follow_target(new_target):
 			## viewport gets taller than it is wide; landscape keeps the full offset.
 			var vp_size = get_viewport().get_visible_rect().size
 			var aspect = vp_size.x / max(vp_size.y, 1.0)
-			camera_3d.h_offset = 0.6 * clamp(get_hit_length() / 2.0, 0.0, 1.0) * min(1.0, aspect)
+			## Portrait: centre the hero instead of shifting him to the left third.
+			camera_3d.h_offset = 0.0 if _portrait else 0.6 * clamp(get_hit_length() / 2.0, 0.0, 1.0) * min(1.0, aspect)
 
 #### STRAFE / TARGET CAM LOGIC ####
 ## this section ties heavily into using an optional targeting system node.
