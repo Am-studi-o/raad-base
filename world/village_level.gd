@@ -143,7 +143,7 @@ func _lighting() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.30, 0.32, 0.36)
-	env.ambient_light_energy = 0.26
+	env.ambient_light_energy = 0.44
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 0.86
 	env.adjustment_enabled = true
@@ -163,7 +163,7 @@ func _lighting() -> void:
 	var moon := DirectionalLight3D.new()
 	moon.name = "Moon"
 	moon.light_color = Color(0.55, 0.62, 0.85)
-	moon.light_energy = 0.30
+	moon.light_energy = 0.46
 	moon.rotation = Vector3(deg_to_rad(-12.0), deg_to_rad(-40.0), 0.0)
 	moon.shadow_enabled = true
 	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS

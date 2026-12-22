@@ -5,7 +5,7 @@ extends Node
 ## why they rendered as black silhouettes at night even with the right material. One spotlight each,
 ## no shadows: the point is readability at fighting distance, not a second sun in the street.
 
-@export var light_energy : float = 1.15
+@export var light_energy : float = 1.5
 @export var light_range : float = 7.0
 var _host : Node3D
 var _light : SpotLight3D
