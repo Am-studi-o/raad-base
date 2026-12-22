@@ -2,12 +2,49 @@ class_name RaadFireBudget
 extends Node
 ## Runs only the nearest fires. A street can hold a dozen torches; the GPU pays for four.
 
-const LIMIT := 6
+## Six on a desktop, four on a phone: every burning torch is a shadowless point light, and the
+## fragment cost of a point light is what the Mali pays for, not the flame particles.
+const LIMIT := 4
+const LIMIT_DESKTOP := 6
 
 var camera: Camera3D
+var limit := LIMIT
+
+
+func _ready() -> void:
+	# the bench sweeps the budget: how many flickering point lights the frame can actually pay for
+	var env := OS.get_environment("RAAD_FIRE_LIMIT")
+	if env != "":
+		limit = int(env)
+	elif not (OS.has_feature("mobile") or OS.has_feature("web")):
+		limit = LIMIT_DESKTOP
+
+
+## On a phone the budget is not a guess: if the frame cannot hold 30 fps with the lights on, it drops
+## a light at a time. Flames and sparks stay, the point light goes, because that is the part the Mali
+## pays for per pixel.
+var _acc := 0.0
+var _frames := 0
+var _watch := true
+
+
+func _adaptive(delta: float) -> void:
+	if not (OS.has_feature("mobile") or OS.has_feature("web")):
+		return
+	_acc += delta
+	_frames += 1
+	if _frames < 90:
+		return
+	var fps := float(_frames) / maxf(_acc, 0.001)
+	_acc = 0.0
+	_frames = 0
+	if fps < 26.0 and limit > 0:
+		limit -= 1
+		print("[FIRE] %.1f fps: torch lights cut to %d" % [fps, limit])
 
 
 func _process(_delta: float) -> void:
+	_adaptive(_delta)
 	if camera == null:
 		camera = get_viewport().get_camera_3d()
 		if camera == null:
@@ -19,4 +56,4 @@ func _process(_delta: float) -> void:
 		var f: RaadFire = sorted[i]
 		if not is_instance_valid(f):
 			continue
-		f.set_burning(i < LIMIT)
+		f.set_burning(i < limit)

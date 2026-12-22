@@ -375,6 +375,86 @@ func _kit_house(width: float, seed_value: int) -> Node3D:
 	return root
 
 
+## A dormer on the roof slope: a second silhouette on top of the house, and a warm window in it, so
+## the skyline is not a row of the same triangle. Placed on the street side and low on the slope, it
+## cannot reach into a neighbour's roof.
+func _roof_extra(house: Node3D, rng: RandomNumberGenerator) -> void:
+	if rng.randf() > 0.55:
+		return
+	var box := _measure(house, self)
+	if box.size.y < 3.4:
+		return
+	var plaster := RaadBuildings.pbr_world("plastered_stone_wall")
+	var wood := RaadBuildings.pbr_world("wood_planks_dirt")
+	var c := box.get_center()
+	# sit it on the upper roof, not inside it: the roof of a kit house is a solid mass
+	var y := box.end.y - 0.85
+	var x := c.x + rng.randf_range(-0.26, 0.26) * box.size.x
+	var z := c.z + (box.size.z * 0.20)
+	RaadBuildings.box(self, Vector3(0.95, 0.85, 0.7), Vector3(x, y, z), plaster)
+	# the little pitched top
+	var cap := RaadBuildings.box(self, Vector3(1.15, 0.1, 0.95), Vector3(x, y + 0.47, z), wood)
+	cap.rotation.x = 0.12
+	# a lit window in the dormer face
+	var win := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.42, 0.34)
+	win.mesh = q
+	var wm := StandardMaterial3D.new()
+	wm.albedo_color = Color(1.0, 0.62, 0.26)
+	wm.emission_enabled = true
+	wm.emission = Color(1.0, 0.55, 0.18)
+	wm.emission_energy_multiplier = 2.4
+	wm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	win.material_override = wm
+	win.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	win.position = Vector3(x, y + 0.02, z + 0.36)
+	add_child(win)
+	print("[ROOF] dormer at %s on house %s" % [str(Vector3(x, y, z).snapped(Vector3.ONE * 0.1)), str(box.size.snapped(Vector3.ONE * 0.1))])
+
+
+## Street furniture on the house itself: steps up to the door and a timber awning over it. Two
+## boxes each, and the row stops reading as bare models standing on cobbles.
+func _house_front(house: Node3D, rng: RandomNumberGenerator, street_z: float) -> void:
+	var box := _measure(house, self)
+	var front := 1.0 if street_z > box.get_center().z else -1.0
+	var face := box.get_center().z + front * box.size.z * 0.5
+	var mid_x := box.get_center().x + rng.randf_range(-0.5, 0.5)
+	var wood := RaadBuildings.pbr_world("wood_planks_dirt")
+	var stone := RaadBuildings.pbr_world("old_stone_wall")
+	# steps
+	var steps := 1 + int(rng.randf() * 2.0)
+	for i in steps:
+		var w := 1.7 - float(i) * 0.25
+		RaadBuildings.box(self, Vector3(w, 0.18, 0.55 - float(i) * 0.1),
+			Vector3(mid_x, 0.09 + float(i) * 0.18, face + front * (0.28 - float(i) * 0.05)), stone)
+	# awning over the door, on two posts, at eye height above the steps
+	if rng.randf() < 0.7:
+		var y := 2.5 + rng.randf_range(-0.2, 0.4)
+		var reach := 1.15
+		var slab := RaadBuildings.box(self, Vector3(2.2, 0.1, reach),
+			Vector3(mid_x, y, face + front * reach * 0.5), wood)
+		slab.rotation.x = front * 0.22
+		for sx in [-1.0, 1.0]:
+			RaadBuildings.box(self, Vector3(0.1, y, 0.1),
+				Vector3(mid_x + sx * 1.0, y * 0.5, face + front * (reach - 0.12)), wood)
+
+
+## A stone chimney on the roof: it is the cheapest thing that gives a row of houses different
+## silhouettes against the night sky, and it reads from the spawn point, which is what he judges.
+func _chimney(house: Node3D, rng: RandomNumberGenerator) -> void:
+	if rng.randf() > 0.62:
+		return
+	var box := _measure(house, self)
+	var mat := RaadBuildings.pbr_world("old_stone_wall")
+	var off := Vector3(rng.randf_range(-0.28, 0.28) * box.size.x, 0.0, rng.randf_range(-0.22, 0.22) * box.size.z)
+	var h := rng.randf_range(0.9, 1.8)
+	var pos := Vector3(box.get_center().x + off.x, box.end.y + h * 0.5 - 0.25, box.get_center().z + off.z)
+	RaadBuildings.box(self, Vector3(0.52, h, 0.52), pos, mat, rng.randf_range(-0.2, 0.2))
+	# a cap so it is not a bare column
+	RaadBuildings.box(self, Vector3(0.66, 0.14, 0.66), pos + Vector3(0.0, h * 0.5 + 0.07, 0.0), mat, 0.0)
+
+
 func _force_tree(n: Node) -> void:
 	var t := n as Node3D
 	if t != null:
@@ -666,8 +746,16 @@ func _build_houses() -> void:
 				house.rotation.y = yaw
 				house.position = p
 				var grow := rng.randf_range(0.85, 1.3)
-				house.scale = Vector3(grow, rng.randf_range(0.95, 1.35), grow)
+				# height is what makes a street read as a village instead of a row of the same box
+				house.scale = Vector3(grow, rng.randf_range(0.82, 1.62), grow)
 				_force_tree(house)
+				# a separate rng for the dressing: the layout rng must not shift, or adding a
+				# chimney somewhere moves every house after it
+				var hrng := RandomNumberGenerator.new()
+				hrng.seed = 4200 + houses * 131 + k
+				_chimney(house, hrng)
+				_house_front(house, hrng, z + RaadSpec.street_bow(p.x))
+				_roof_extra(house, hrng)
 				var c := p + Vector3(0.0, 3.2, 0.0)
 				var sz2 := Vector3(want, 6.4, 5.8)
 				_add_box_collider(self, AABB(c - sz2 * 0.5, sz2), "Collider_HouseReal")

@@ -58,11 +58,27 @@ func build() -> void:
 	var cq := QuadMesh.new()
 	cq.size = Vector2(0.85 * size, 1.45 * size)
 	card.mesh = cq
-	var sh := load("res://assets/shaders/flame_card.gdshader") as Shader
-	if sh != null:
-		var sm := ShaderMaterial.new()
-		sm.shader = sh
-		card.material_override = sm
+	# the shader is a nicety, not a dependency: if the file is not in the build, the card falls back
+	# to an additive soft sprite so there is still fire, instead of a white quad and a wall of errors
+	var sm: Material = null
+	var shader_path := "res://assets/shaders/flame_card.gdshader"
+	if ResourceLoader.exists(shader_path):
+		var sh := load(shader_path) as Shader
+		if sh != null:
+			var shm := ShaderMaterial.new()
+			shm.shader = sh
+			sm = shm
+	if sm == null:
+		var fb := StandardMaterial3D.new()
+		fb.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fb.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		fb.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		fb.albedo_texture = soft_texture()
+		fb.albedo_color = Color(1.0, 0.62, 0.24, 0.85)
+		fb.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		fb.disable_receive_shadows = true
+		sm = fb
+	card.material_override = sm
 	card.position = Vector3(0.0, 0.95 * size, 0.0)
 	card.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(card)
@@ -144,7 +160,13 @@ func _puffs(amount: int, life: float, mesh: Mesh, start: Color, end: Color, rise
 	mat.albedo_texture = soft_texture()
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.disable_receive_shadows = true
-	mesh.surface_set_material(0, mat)
+	# a PrimitiveMesh has no surface materials: assigning one through surface_set_material is a
+	# silent no-op that leaves the particle draw pass with a null material, which is 1500 console
+	# errors a run on the deployed build
+	if mesh is PrimitiveMesh:
+		(mesh as PrimitiveMesh).material = mat
+	else:
+		mesh.surface_set_material(0, mat)
 
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE

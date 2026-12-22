@@ -25,7 +25,7 @@ func _ready() -> void:
 	var budget := RaadFireBudget.new()
 	budget.name = "FireBudget"
 	add_child(budget)
-	_weather_player()
+	# the hero is the art director's now: the world places him and does not touch his materials
 	_spawn_enemies()
 	_tidy_gui()
 	print("[VILLAGE] %s" % str(_summary))
@@ -33,6 +33,9 @@ func _ready() -> void:
 	if _arg("--diag") != "":
 		_diag_bright()
 		get_tree().quit(0)
+		return
+	if OS.get_environment("RAAD_BENCH") != "":
+		_bench()
 		return
 	_shot_mode()
 	if OS.get_environment("RAAD_PERF") != "":
@@ -347,6 +350,37 @@ func _diag_bright() -> void:
 			print("[BRIGHT] %s mat=%s albedo=%s" % [str(mi.get_path()), m.resource_name, str(m.albedo_color)])
 
 
+## Frame time with the torches at a given budget. The numbers are from a software rasteriser, so the
+## absolute milliseconds mean nothing for the phone; the shape of the curve and the light count do.
+func _bench() -> void:
+	var frames := int(OS.get_environment("RAAD_BENCH"))
+	if frames < 30:
+		frames = 120
+	for i in 20:
+		await get_tree().process_frame
+	var t0 := Time.get_ticks_usec()
+	var worst := 0.0
+	var prev := Time.get_ticks_usec()
+	for i in frames:
+		await get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		var ms := float(now - prev) / 1000.0
+		worst = maxf(worst, ms)
+		prev = now
+	var total := float(Time.get_ticks_usec() - t0) / 1000.0
+	var lights := 0
+	for f in RaadFire.all:
+		if not is_instance_valid(f):
+			continue
+		var l := (f as Node).get("light") as OmniLight3D
+		if l != null and l.visible:
+			lights += 1
+	print("[BENCH] viewport=%s fire_limit=%s fires=%d avg_ms=%.2f worst_ms=%.2f fps=%.1f" % [
+		str(get_viewport().get_visible_rect().size), OS.get_environment("RAAD_FIRE_LIMIT"),
+		lights, total / float(frames), worst, 1000.0 * float(frames) / total])
+	get_tree().quit(0)
+
+
 ## What the frame actually costs: the target is a Mali-G57, so the number that matters is draw
 ## calls, not node count.
 func _perf_probe() -> void:
@@ -409,7 +443,7 @@ func _arg(flag: String) -> String:
 
 
 func _shot_mode() -> void:
-	if _arg("--hero") == "" and _arg("--street") == "" and _arg("--torch") == "":
+	if _arg("--hero") == "" and _arg("--street") == "" and _arg("--torch") == "" and _arg("--roof") == "":
 		return
 	await get_tree().create_timer(0.6).timeout
 	var base := player.global_position
@@ -418,7 +452,11 @@ func _shot_mode() -> void:
 	cam.fov = 58.0
 	cam.far = 600.0
 	add_child(cam)
-	if _arg("--torch") != "":
+	if _arg("--roof") != "":
+		# rooftops from above the street: where the silhouettes and the additions show
+		cam.global_position = base + Vector3(-14.0, 9.0, -10.0)
+		cam.look_at(base + Vector3(10.0, 4.0, 6.0), Vector3.UP)
+	elif _arg("--torch") != "":
 		# close on the nearest torch: the fire is the thing being judged, not the street
 		# a clean stand-alone brazier on the open street, so the flame itself is what the shot shows
 		var target := base + Vector3(-1.2, 0.0, -2.2)
