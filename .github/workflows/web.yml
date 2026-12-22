@@ -77,9 +77,8 @@ jobs:
         run: |
           set -euo pipefail
           cd build/web
-          # The pack keeps the name the engine expects. Renaming it broke the loader twice, so the
-          # only cache defence left is on the page itself: index.html is revalidated every time,
-          # and the pack is served with Pages' own ten-minute max-age.
+          # index.html is revalidated on every load; the pack gets a per-build name below, because
+          # Pages serves it with its own ten-minute max-age.
           sed -i 's|<head>|<head>\n<meta http-equiv="cache-control" content="no-store">|' index.html
           grep -c 'no-store' index.html
           # The commit this page was built from, readable in the page itself: a byte count is not a
@@ -91,6 +90,14 @@ jobs:
           # A page open for a while can be older than the deployed build (Pages serves index.html with
           # max-age=600). version.json says which commit is live; update_check.js offers a reload when it
           # differs from the commit this page was built from.
+          # Every build ships its pack under its own name. Pages serves index.pck with a ten-minute
+          # max-age, so a fresh page could still start on the previous pack; a per-build name makes
+          # that impossible. Only the pack name changes: executable stays "index", so the wasm, the
+          # js and the audio worklet keep the names the loader already expects.
+          SHA_SHORT="${GITHUB_SHA::7}"
+          mv index.pck "index.${SHA_SHORT}.pck"
+          python3 -c "import json,re; p='index.html'; s=open(p,encoding='utf-8').read(); m=re.search(r'GODOT_CONFIG = (\{.*?\});', s, re.S); c=json.loads(m.group(1)); old=[k for k in c['fileSizes'] if k.endswith('.pck')][0]; size=c['fileSizes'][old]; name='index.${SHA_SHORT}.pck'; c['fileSizes'][name]=size; c['fileSizes'].pop(old); c['mainPack']=name; s=s[:m.start(1)]+json.dumps(c)+s[m.end(1):]; open(p,'w',encoding='utf-8').write(s); print('mainPack', c['mainPack'])"
+          grep -o '"mainPack": *"[^"]*"' index.html
           cp ../../web/update_check.js update_check.js
           printf '{"commit":"%s"}' "$GITHUB_SHA" > version.json
           cat version.json
