@@ -3,6 +3,8 @@
 [ext_resource type="Script" path="res://player/equipment_system/equipment/equipment_object.gd" id="1_jnnne"]
 [ext_resource type="Script" path="res://player/equipment_system/equipment/equipment_resource.gd" id="2_upw7v"]
 [ext_resource type="PackedScene" path="res://assets/weapons/RAAD_KiteShield_LOD1.glb" id="4_kite"]
+[ext_resource type="Material" path="res://assets/weapons/kite_shield_raad.tres" id="8_raadmat"]
+[ext_resource type="Script" path="res://player/equipment_system/equipment/shield_finish.gd" id="9_fin"]
 
 [sub_resource type="Resource" id="Resource_ldg7y"]
 script = ExtResource("2_upw7v")
@@ -21,6 +23,8 @@ script = ExtResource("1_jnnne")
 equipment_info = SubResource("Resource_ldg7y")
 
 [node name="ShieldModel" parent="." instance=ExtResource("4_kite")]
+script = ExtResource("9_fin")
+material = ExtResource("8_raadmat")
 transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.08, 0)
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]

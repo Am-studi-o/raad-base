@@ -25,11 +25,13 @@ func _ready() -> void:
 	_material.metallic = minf(_material.metallic, 0.3)
 	_material.roughness = clampf(_material.roughness, 0.5, 0.8)
 	_material.rim_enabled = true
-	_material.rim = 0.5
+	_material.rim = 0.65
 	_material.rim_tint = 0.4
 	## Warmer than the hero, not just brighter: at the same brightness a silver enemy and a silver
 	## hero read as the same thing. The red channel stays, blue comes down about a sixth.
-	_material.albedo_color = Color(1.30, 1.14, 0.98)
+	## Dark iron instead of a bright silver mannequin: the enemy has to read as a threat at
+	## torch distance, not as a white prop. Diffuse drops hard, the rim keeps the silhouette legible.
+	_material.albedo_color = Color(0.30, 0.28, 0.26)
 	for node in find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi == null or mi.mesh == null:
