@@ -771,15 +771,16 @@ func _refine_front_enemy(e: Node3D) -> void:
 				var hr: Vector2 = cam.unproject_position(mid + rx * 0.45)
 				var hero_w: float = absf(hr.x - hl.x)
 				var sp: Vector2 = cam.unproject_position(p + Vector3(0, 0.9, 0))
-				## No overlap with the hero is the rule: his half width plus the enemy's own, with a
-				## margin. The controls only disqualify a spot on the strict pass, so a cluttered
-				## street still gets an enemy rather than none.
-				if absf(sp.x - hs.x) < hero_w * 0.5 + 24.0:
-					rejected += 1
-					continue
-				if strict and (sp.x < 26.0 or sp.x > 300.0 or sp.y < 210.0 or sp.y > 640.0):
-					rejected += 1
-					continue
+				var vs3: Vector2 = get_viewport().get_visible_rect().size
+				## A dummy viewport (headless, a tiny window) has no touch layout to respect and no
+				## pixel budget for two bodies: there the world test above is the whole test.
+				if minf(vs3.x, vs3.y) >= 240.0:
+					if absf(sp.x - hs.x) < hero_w * 0.5 + 24.0:
+						rejected += 1
+						continue
+					if strict and (sp.x < vs3.x * 0.07 or sp.x > vs3.x * 0.77 or sp.y < vs3.y * 0.25 or sp.y > vs3.y * 0.76):
+						rejected += 1
+						continue
 				e.global_position = p
 				e.rotation.y = atan2(player.global_position.x - p.x, player.global_position.z - p.z)
 				var off_axis := rad_to_deg(absf(atan2(origin.distance_to(Vector3(p.x, origin.y, p.z)) * sin(deg_to_rad(a)), d)))
