@@ -82,6 +82,11 @@ jobs:
           # and the pack is served with Pages' own ten-minute max-age.
           sed -i 's|<head>|<head>\n<meta http-equiv="cache-control" content="no-store">|' index.html
           grep -c 'no-store' index.html
+          # The commit this page was built from, readable in the page itself: a byte count is not a
+          # fingerprint (it moves by tens of bytes between rebuilds), and a stale pck in a warm cache
+          # has twice made a reviewer grade the previous build.
+          sed -i "s|<head>|<head>\n<meta name=\"commit\" content=\"${GITHUB_SHA}\">\n<script>window.__COMMIT=\"${GITHUB_SHA}\";</script>|" index.html
+          grep -o 'window.__COMMIT="[0-9a-f]*"' index.html
           ls -la
 
       - uses: actions/configure-pages@v5
