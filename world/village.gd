@@ -1009,10 +1009,16 @@ func _build_landmarks() -> void:
 func _build_skyline() -> void:
 	var bow := RaadSpec.street_bow(72.0)
 	var stone := RaadBuildings.pbr_world("old_stone_wall")
-	## Double-sided: this wall's camera-facing side came out at zero on every channel, and zero under
-	## a 0.35 ambient is a backface, not a shadow. It is the same stone the gate and the rampart
-	## wear, so making it double-sided costs nothing there and cannot leave a face unlit.
-	stone.cull_mode = BaseMaterial3D.CULL_DISABLED
+	## The ruin wall wears a plain material, not the triplanar stone the gate and the rampart use.
+	## On a face nearly parallel to the view direction the triplanar projection lands on the wrong
+	## axis and samples zero, which is why this wall's camera-facing side was pure black (0,0,0) while
+	## the gate beside it - same material, same light - was fine. Making it double-sided changed
+	## nothing, so culling was never the problem: a flat albedo cannot sample anything wrong. The gate
+	## and the rampart keep the triplanar stone; they are not the ones failing.
+	var wall_mat := StandardMaterial3D.new()
+	wall_mat.albedo_color = Color(0.40, 0.40, 0.43)
+	wall_mat.roughness = 0.95
+	wall_mat.metallic = 0.0
 	## Built from boxes, not from the kit. Three kit pieces were placed on this line and none of them
 	## ever appeared in the frame: they measured as towers (the guard passed, tallest 17 m) and were
 	## still invisible, so the kit is out of this job. The rampart and the lintel are boxes and both
@@ -1064,11 +1070,11 @@ func _build_skyline() -> void:
 		var h := float(seg["h"])
 		var run := x1 - x0
 		var wall := RaadBuildings.box(self, Vector3(run, h, 1.1),
-			Vector3((x0 + x1) * 0.5, h * 0.5, north_z), stone)
+			Vector3((x0 + x1) * 0.5, h * 0.5, north_z), wall_mat)
 		wall.name = "GateRuin"
 		## A broken top: one block along part of the run, so the wall does not read as one cast slab.
 		RaadBuildings.box(self, Vector3(run * 0.4, h * 0.35, 1.1),
-			Vector3(x0 + run * 0.3, h + h * 0.175, north_z), stone)
+			Vector3(x0 + run * 0.3, h + h * 0.175, north_z), wall_mat)
 	print("[RAAD-GODOT] gate_wall=5 from x=72 to x=34 at z=%.2f" % north_z)
 
 
