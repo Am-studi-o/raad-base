@@ -356,7 +356,11 @@ func _lighting() -> void:
 	## down and the moon keeps the silhouette. The colour stays: it is what makes the night blue.
 	env.ambient_light_energy = 0.16
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.80
+	## 1.80 lifted the whole frame after every light had done its work, which is why dropping the
+	## ambient from 0.35 to 0.16 moved the frame median by 1.3%: the exposure was putting back what
+	## the lights gave up. At 1.50 the frame darkens by a sixth across the board, the shadow end
+	## finally separates from the mid band, and the sky gradient loses nothing that matters at night.
+	env.tonemap_exposure = 1.50
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.20
 	env.adjustment_saturation = 0.72
