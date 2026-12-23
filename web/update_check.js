@@ -9,16 +9,22 @@
 //    it gets a tap-to-reload bar instead.
 (function () {
   var mine = (window.__COMMIT || '').slice(0, 7);
-  var asked = /[?&]v=([^&]+)/.exec(location.search);
 
-  // Boot guard: synchronous, so it finishes before the loader starts the engine.
+  // Boot guard: synchronous, so it finishes before the loader starts the engine. It compares the
+  // page against the commit that is live right now, never against the ?v= in its own address: a
+  // pinned link such as ?v=<old commit> used to satisfy that check, so the page stayed on a build
+  // whose pack had already been deleted and the loader died on a 404.
   try {
-    if (mine && !(asked && asked[1] === mine)) {
-      var xhr = new XMLHttpRequest();
-      xhr.open('GET', 'version.json?t=' + Date.now(), false);
-      xhr.send(null);
-      var live = (JSON.parse(xhr.responseText).commit || '').slice(0, 7);
-      if (live && live !== mine) {
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', 'version.json?t=' + Date.now(), false);
+    xhr.send(null);
+    var live = (JSON.parse(xhr.responseText).commit || '').slice(0, 7);
+    if (live && mine && live === mine) {
+      sessionStorage.removeItem('raad_guard_tries');
+    } else if (live && mine && live !== mine) {
+      var tries = Number(sessionStorage.getItem('raad_guard_tries') || '0');
+      if (tries < 2) {
+        sessionStorage.setItem('raad_guard_tries', String(tries + 1));
         location.replace(location.pathname + '?v=' + live + (location.hash || ''));
         return;
       }
