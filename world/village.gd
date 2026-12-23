@@ -1041,24 +1041,30 @@ func _build_skyline() -> void:
 	## where the open sky between the north pier and the timber building starts. The piers are 20 and
 	## 16 m at 62 m; the wall tops land 75-115 px below them, so this reads as a wall under a gate
 	## rather than as a second gate.
+	## Each segment is turned a few degrees about its own vertical axis. Square-on to the camera the
+	## face got no side light from the moon or the torches and rendered as a flat black panel - a hole
+	## in the frame rather than a shadow. Angled, the same face catches the light at a grazing angle
+	## and reads as stone. The angles alternate so no two neighbours face the same way, and the line
+	## still reads as one wall because the centres stay on it.
 	var segments := [
-		{"x0": 66.0, "x1": 72.0, "h": 8.6},
-		{"x0": 56.0, "x1": 64.5, "h": 7.8},
-		{"x0": 50.5, "x1": 54.5, "h": 7.2},
-		{"x0": 44.0, "x1": 49.0, "h": 6.5},
-		{"x0": 34.0, "x1": 42.5, "h": 5.6},
+		{"x0": 66.0, "x1": 72.0, "h": 8.6, "yaw": 20.0},
+		{"x0": 56.0, "x1": 64.5, "h": 7.8, "yaw": -18.0},
+		{"x0": 50.5, "x1": 54.5, "h": 7.2, "yaw": 22.0},
+		{"x0": 44.0, "x1": 49.0, "h": 6.5, "yaw": -16.0},
+		{"x0": 34.0, "x1": 42.5, "h": 5.6, "yaw": 18.0},
 	]
 	for seg in segments:
 		var x0 := float(seg["x0"])
 		var x1 := float(seg["x1"])
 		var h := float(seg["h"])
 		var run := x1 - x0
+		var yaw := deg_to_rad(float(seg["yaw"]))
 		var wall := RaadBuildings.box(self, Vector3(run, h, 1.1),
-			Vector3((x0 + x1) * 0.5, h * 0.5, north_z), stone)
+			Vector3((x0 + x1) * 0.5, h * 0.5, north_z), stone, yaw)
 		wall.name = "GateRuin"
 		## A broken top: one block along part of the run, so the wall does not read as one cast slab.
 		RaadBuildings.box(self, Vector3(run * 0.4, h * 0.35, 1.1),
-			Vector3(x0 + run * 0.3, h + h * 0.175, north_z), stone)
+			Vector3(x0 + run * 0.3, h + h * 0.175, north_z), stone, yaw)
 	print("[RAAD-GODOT] gate_wall=5 from x=72 to x=34 at z=%.2f" % north_z)
 
 
