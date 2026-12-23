@@ -743,6 +743,18 @@ func _matte_cloth(root: Node) -> void:
 		# the kit's awnings are bright red and white; pull them down to dark wood and cloth
 		sm.albedo_color = Color(
 			sm.albedo_color.r * 0.55, sm.albedo_color.g * 0.48, sm.albedo_color.b * 0.44, sm.albedo_color.a)
+		## These pieces take the cloth pass instead of the PBR pass, so they never got a texture: the
+		## carts, fences, bags and hay read as flat painted cardboard beside the dressed buildings.
+		## The tint stays; the grain is what was missing.
+		if PBR.has(sm.resource_name):
+			var entry: Array = PBR[sm.resource_name]
+			var set_name: String = entry[0]
+			var tile: float = entry[1]
+			var tex := _pbr_tex(set_name, "diffuse")
+			if tex != null:
+				sm.albedo_texture = tex
+				sm.uv1_scale = Vector3(tile, tile, 1.0)
+				sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		mmi.material_override = sm
 
 
