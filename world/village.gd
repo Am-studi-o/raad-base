@@ -1008,51 +1008,38 @@ func _build_landmarks() -> void:
 ## are outside the walkable street and the gap is wider than the corridor.
 func _build_skyline() -> void:
 	var bow := RaadSpec.street_bow(72.0)
-	var spots := [
-		{"piece": "stone_tower_01", "x": 72.0, "z": bow - 6.2, "height": 22.0},
-		{"piece": "watch_tower", "x": 72.0, "z": bow + 6.3, "height": 17.0},
-		{"piece": "stone_tower_02", "x": 64.0, "z": -3.0, "height": 16.0},
-	]
-	var raised := 0
-	var tallest := 0.0
-	for spot in spots:
-		var node := _piece(str(spot["piece"]))
-		if node == null:
-			continue
-		fill_blank_materials(node)
-		_dress_pbr(node)
-		_cool_stone(node)
-		add_child(node)
-		node.rotation.y = PI
-		var bounds := _local_box(node)
-		## Scale on the piece's largest dimension, not on Y alone. The kit's pieces are not all built
-		## to the same up axis, and a Y-only scale made the first attempt enormous instead of tall:
-		## the camera ended up inside the piers and the frame showed a lintel with nothing under it.
-		var widest := maxf(bounds.size.x, maxf(bounds.size.y, bounds.size.z))
-		if widest < 0.001:
-			node.queue_free()
-			continue
-		var s := clampf(float(spot["height"]) / widest, 0.01, 12.0)
-		node.scale = Vector3.ONE * s
-		bounds = _local_box(node)
-		## A piece that did not come out tower-shaped is not worth a silhouette: drop it rather than
-		## leave something the wrong size standing in the frame.
-		if bounds.size.y < 0.5 * float(spot["height"]):
-			print("[RAAD-GODOT] skyline skip %s: measured height %.2f" % [str(spot["piece"]), bounds.size.y])
-			node.queue_free()
-			continue
-		node.position = Vector3(float(spot["x"]), -bounds.position.y, float(spot["z"]))
-		tallest = maxf(tallest, bounds.size.y)
-		raised += 1
-	## The lintel is what turns two towers into a gate: it closes the sky between them, and it lands
-	## in the middle of the empty band rather than at its edge, so the frame reads as enclosed.
-	if tallest > 1.0:
-		var beam := RaadBuildings.box(self, Vector3(1.6, 2.4, 12.5),
-			Vector3(72.0, tallest * 0.5, bow), RaadBuildings.pbr_world("old_stone_wall"))
-		beam.name = "GateLintel"
-		print("[RAAD-GODOT] skyline_raised=%d gate=1 tallest=%.2f beam_y=%.2f" % [raised, tallest, tallest * 0.5])
-	else:
-		print("[RAAD-GODOT] skyline_raised=0 gate=0 - no pier stood up, so no lintel either")
+	var stone := RaadBuildings.pbr_world("old_stone_wall")
+	## Built from boxes, not from the kit. Three kit pieces were placed on this line and none of them
+	## ever appeared in the frame: they measured as towers (the guard passed, tallest 17 m) and were
+	## still invisible, so the kit is out of this job. The rampart and the lintel are boxes and both
+	## render, so the gate is boxes too.
+	##
+	## Piers are 5 m square and 11.8 m apart centre to centre: the clear opening is 6.8 m against a
+	## 6.4 m street, so the player walks through the middle and never touches either one. Heights are
+	## deliberately unequal - 20 m and 16 m - because a symmetrical pair reads as a printed arch.
+	var south_z := bow - 5.9
+	var north_z := bow + 5.9
+	_gate_pier(Vector3(72.0, 0.0, south_z), 20.0, stone)
+	_gate_pier(Vector3(72.0, 0.0, north_z), 16.0, stone)
+	## The lintel hangs from the shorter pier rather than floating between the two: at 13 m it reads
+	## as the top of an opening, and its merlons put stone into the band above it.
+	var beam := RaadBuildings.box(self, Vector3(1.8, 2.6, 11.8), Vector3(72.0, 13.0, bow), stone)
+	beam.name = "GateLintel"
+	for k in 3:
+		var merlon := RaadBuildings.box(self, Vector3(1.8, 1.4, 1.3),
+			Vector3(72.0, 15.0, bow - 3.9 + 3.9 * float(k)), stone)
+		merlon.name = "GateMerlon%d" % k
+	print("[RAAD-GODOT] gate=procedural piers=20.0/16.0 lintel_y=13.0 span=11.8 gap=6.8 street=6.4")
+
+
+## One pier: the shaft, a corbel band three metres down from the top, and a cap that overhangs it.
+## The band and the cap are what give the silhouette a top instead of a squared-off column.
+func _gate_pier(base: Vector3, height: float, stone: Material) -> void:
+	var shaft := RaadBuildings.box(self, Vector3(5.0, height, 5.0),
+		base + Vector3(0.0, height * 0.5, 0.0), stone)
+	shaft.name = "GatePier"
+	RaadBuildings.box(self, Vector3(5.4, 0.5, 5.4), base + Vector3(0.0, height - 3.0, 0.0), stone)
+	RaadBuildings.box(self, Vector3(5.6, 0.7, 5.6), base + Vector3(0.0, height + 0.35, 0.0), stone)
 
 
 # ---------------------------------------------------------------- ruins
