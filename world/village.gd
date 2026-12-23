@@ -1030,30 +1030,6 @@ func _build_skyline() -> void:
 			Vector3(72.0, 15.0, bow - 3.9 + 3.9 * float(k)), stone)
 		merlon.name = "GateMerlon%d" % k
 	print("[RAAD-GODOT] gate=procedural piers=20.0/16.0 lintel_y=13.0 span=11.8 gap=6.8 street=6.4")
-	## The frame still has a hole in it between the north pier and the timber building on the right:
-	## sixty pixels of open ground at the height a wall sits at. A low ruined wall closes it, running
-	## from the pier back towards the building along the same line, in segments of different heights
-	## with gaps between them - a wall that stops and starts is what makes it read as ruin rather
-	## than as a fence. No colliders: the street is south of this line and this is not on any path.
-	var segments := [
-		{"x0": 66.0, "x1": 72.0, "h": 2.8},
-		{"x0": 56.0, "x1": 64.5, "h": 2.2},
-		{"x0": 50.5, "x1": 54.5, "h": 1.4},
-		{"x0": 44.0, "x1": 49.0, "h": 3.0},
-		{"x0": 34.0, "x1": 42.5, "h": 1.7},
-	]
-	for seg in segments:
-		var x0 := float(seg["x0"])
-		var x1 := float(seg["x1"])
-		var h := float(seg["h"])
-		var run := x1 - x0
-		var wall := RaadBuildings.box(self, Vector3(run, h, 1.1),
-			Vector3((x0 + x1) * 0.5, h * 0.5, north_z), stone)
-		wall.name = "GateRuin"
-		## A broken top: one block along part of the run, so the wall does not read as one cast slab.
-		RaadBuildings.box(self, Vector3(run * 0.4, h * 0.35, 1.1),
-			Vector3(x0 + run * 0.3, h + h * 0.175, north_z), stone)
-	print("[RAAD-GODOT] gate_wall=5 from x=72 to x=34 at z=%.2f" % north_z)
 
 
 ## One pier: the shaft, a corbel band three metres down from the top, and a cap that overhangs it.
