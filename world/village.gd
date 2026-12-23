@@ -644,6 +644,7 @@ static func pbr_shader_mat(set_name: String) -> ShaderMaterial:
 
 static var _pbr_cache := {}
 static var _mat_cache := {}
+static var _tex_mean_cache := {}
 
 
 static func _pbr_tex(set_name: String, kind: String) -> Texture2D:
@@ -728,6 +729,31 @@ func _cool_stone(root: Node) -> void:
 		mmi.material_override = sm
 
 
+## Mean luminance of a texture, sampled sparsely: the cloth pass needs it to undo the double
+## darkening that tint-times-texture produces.
+static func _tex_mean(t: Texture2D) -> float:
+	var key := t.resource_path
+	if _tex_mean_cache.has(key):
+		return _tex_mean_cache[key]
+	var img := t.get_image()
+	var m := 1.0
+	if img != null:
+		var w := img.get_width()
+		var h := img.get_height()
+		var sum := 0.0
+		var n := 0
+		var step := maxi(1, int(maxf(float(w), float(h)) / 64.0))
+		for y in range(0, h, step):
+			for x in range(0, w, step):
+				var c := img.get_pixel(x, y)
+				sum += 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
+				n += 1
+		if n > 0:
+			m = sum / float(n)
+	_tex_mean_cache[key] = m
+	return m
+
+
 func _matte_cloth(root: Node) -> void:
 	for mi in _mesh_instances(root):
 		var mmi := mi as MeshInstance3D
@@ -755,6 +781,16 @@ func _matte_cloth(root: Node) -> void:
 				sm.albedo_texture = tex
 				sm.uv1_scale = Vector3(tile, tile, 1.0)
 				sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+				## The tint was measured against a flat colour. Multiplying it by a texture whose mean
+				## is below white darkens the piece twice: the carts and bags lost half their value and
+				## the frame's black went from 1.8% to 7.1%. Divide the tint by the texture's own mean
+				## so the piece keeps the brightness the tint was chosen for.
+				var tmean := _tex_mean(tex)
+				if tmean > 0.05:
+					sm.albedo_color = Color(
+						minf(sm.albedo_color.r / tmean, 1.0),
+						minf(sm.albedo_color.g / tmean, 1.0),
+						minf(sm.albedo_color.b / tmean, 1.0), sm.albedo_color.a)
 		mmi.material_override = sm
 
 
