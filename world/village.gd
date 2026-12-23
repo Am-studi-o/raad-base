@@ -579,6 +579,15 @@ const PBR := {
 	"DarkGrey": ["stone_wall_04", 2.6],
 	"BrickRed": ["stone_wall_04", 2.6],
 	"Brown": ["medieval_wood", 2.0],
+	## The props and the tower use their own material names. Without these they kept the flat
+	## colour they were exported with and read as painted cardboard next to the dressed buildings:
+	## 85 surfaces of Wood, 109 of DarkWood, 22 of Bag, 17 of Hay and the rest were still blank.
+	"DarkWood": ["dark_planks", 2.2],
+	"Bag": ["medieval_wood", 2.0],
+	"Hay": ["reed_roof_04", 2.2],
+	"Tower_Dark": ["castle_wall_slates", 3.0],
+	"Metal": ["rusty_metal_04", 2.4],
+	"Bell": ["rusty_metal_04", 2.0],
 }
 ## The pack's measured per-set parameters: tile_scale is 1 / metres per tile, straight from
 ## manifest.csv, and the two roof tints are the night values the pack ships.
