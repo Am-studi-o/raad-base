@@ -809,7 +809,7 @@ const HERO_TINT := {
 	"knight_metal": Color(0.30, 0.31, 0.34),
 	## The pale surface is the hood itself, not skin: the model has no head under it. Tinted dark
 	## it reads as a dark cowl, which is the closest this mesh gets to a face at gameplay distance.
-	"knight_skin": Color(0.28, 0.26, 0.25),
+	"knight_skin": Color(0.16, 0.15, 0.14),
 }
 
 
@@ -1697,6 +1697,10 @@ func _lift_plant_materials() -> void:
 ## ceiling and a roughness floor. The hero, the sky quad and the fires are left alone, and the
 ## walls and the ground keep their approved values because they are already under the ceiling.
 const NIGHT_ALBEDO_CEIL := 0.55
+## A surface with no albedo texture is one flat colour. It has no grain to lose, and under the
+## braziers it reads as a pale card: the barrel by the bench sat at (170,164,206), twice the ground
+## it stands on, and the coarse ceiling never touched it because 0.35 was already under 0.55.
+const NIGHT_FLAT_CEIL := 0.22
 const NIGHT_SPEC_CEIL := 0.15
 const NIGHT_ROUGH_FLOOR := 0.80
 ## Node names, not texture families. A texture whitelist exempts every other prop that happens to
@@ -1770,7 +1774,10 @@ func _clamp_night_materials() -> void:
 			if _night_keep_node(gi):
 				continue
 			var before := sm.albedo_color
-			var after := Color(minf(before.r, NIGHT_ALBEDO_CEIL), minf(before.g, NIGHT_ALBEDO_CEIL), minf(before.b, NIGHT_ALBEDO_CEIL), before.a)
+			var ceil_v := NIGHT_ALBEDO_CEIL
+			if sm.albedo_texture == null:
+				ceil_v = NIGHT_FLAT_CEIL
+			var after := Color(minf(before.r, ceil_v), minf(before.g, ceil_v), minf(before.b, ceil_v), before.a)
 			var spec_before := sm.metallic_specular
 			var rough_before := sm.roughness
 			sm.albedo_color = after
