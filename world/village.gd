@@ -1035,12 +1035,18 @@ func _build_skyline() -> void:
 	## from the pier back towards the building along the same line, in segments of different heights
 	## with gaps between them - a wall that stops and starts is what makes it read as ruin rather
 	## than as a fence. No colliders: the street is south of this line and this is not on any path.
+	## Heights are set per segment, not chosen for looks: the wall runs away from the camera, so a
+	## constant height would leave a top that slopes down the frame. Each height is the one that puts
+	## that segment's top on the same screen line (y = 0.32 of the frame, 271-280 px of 844), which is
+	## where the open sky between the north pier and the timber building starts. The piers are 20 and
+	## 16 m at 62 m; the wall tops land 75-115 px below them, so this reads as a wall under a gate
+	## rather than as a second gate.
 	var segments := [
-		{"x0": 66.0, "x1": 72.0, "h": 2.8},
-		{"x0": 56.0, "x1": 64.5, "h": 2.2},
-		{"x0": 50.5, "x1": 54.5, "h": 1.4},
-		{"x0": 44.0, "x1": 49.0, "h": 3.0},
-		{"x0": 34.0, "x1": 42.5, "h": 1.7},
+		{"x0": 66.0, "x1": 72.0, "h": 8.6},
+		{"x0": 56.0, "x1": 64.5, "h": 7.8},
+		{"x0": 50.5, "x1": 54.5, "h": 7.2},
+		{"x0": 44.0, "x1": 49.0, "h": 6.5},
+		{"x0": 34.0, "x1": 42.5, "h": 5.6},
 	]
 	for seg in segments:
 		var x0 := float(seg["x0"])
