@@ -978,13 +978,17 @@ func _tidy_gui() -> void:
 			if c is HudHealth and (c as Control).visible:
 				bar_bottom = maxf(bar_bottom, (c as Control).get_global_rect().end.y)
 	top = maxf(top, bar_bottom + 8.0)
-	var box: float = 96.0 * s
+	## 60, not 96: the potion is a corner read-out, not a tile. The 96 box ate the top-left corner
+	## of the play area and left the gold frame floating inside it.
+	var box: float = 60.0 * s
 	slot.anchor_left = 0.0
 	slot.anchor_right = 0.0
 	slot.anchor_top = 0.0
 	slot.anchor_bottom = 0.0
-	slot.offset_left = 16.0
-	slot.offset_right = 16.0 + box
+	## 14, not 16: the health bar starts at 14, and a 2 px step is the kind of thing you see
+	## immediately once the two sit on top of each other.
+	slot.offset_left = 14.0
+	slot.offset_right = 14.0 + box
 	slot.offset_top = top
 	slot.offset_bottom = top + box
 	print("[VILLAGE] item_slot rect=%s viewport=%s scale=%.2f hud_top=%.1f" % [str(slot.get_global_rect()), str(vp), s, top])
