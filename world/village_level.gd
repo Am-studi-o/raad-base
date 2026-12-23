@@ -360,7 +360,7 @@ func _lighting() -> void:
 	## ambient from 0.35 to 0.16 moved the frame median by 1.3%: the exposure was putting back what
 	## the lights gave up. At 1.50 the frame darkens by a sixth across the board, the shadow end
 	## finally separates from the mid band, and the sky gradient loses nothing that matters at night.
-	env.tonemap_exposure = 1.50
+	env.tonemap_exposure = 1.80
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.20
 	env.adjustment_saturation = 0.72
