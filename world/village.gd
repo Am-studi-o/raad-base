@@ -548,6 +548,21 @@ func _clamp_fit(node: Node3D, fit_x: float, fit_z: float) -> float:
 ## Cloth and sacks must not read as metal: the kit shares a few materials, so the fabric pieces are
 ## forced matte wherever they are placed.
 const SMALL_PIECES := ["Barrel", "Crate", "Bags", "Hay", "Bench_1"]
+## The cloth pieces name their materials loosely (Bag, Hay, Wood) and several of those names are not
+## in the building table, so the set is chosen from the piece instead.
+const CLOTH_SETS := {
+	"Bag": "medieval_wood",
+	"Bags": "medieval_wood",
+	"Package_1": "medieval_wood",
+	"Package_2": "medieval_wood",
+	"Hay": "reed_roof_04",
+	"Cart": "dark_planks",
+	"Fence": "dark_planks",
+	"Bench_1": "dark_planks",
+	"MarketStand_1": "dark_planks",
+	"MarketStand_2": "dark_planks",
+}
+const CLOTH_TRIPLANAR_SHADER := "res://assets/pbr/shaders/raad_pbr_triplanar.gdshader"
 const CLOTH := ["Bag", "Bags", "Package_1", "Package_2", "Hay", "Cart", "MarketStand_1", "MarketStand_2", "Bench_1", "Fence"]
 
 
@@ -635,6 +650,8 @@ static func pbr_shader_mat(set_name: String) -> ShaderMaterial:
 
 static var _pbr_cache := {}
 static var _mat_cache := {}
+static var _tex_mean_cache := {}
+static var _cloth_cache := {}
 
 
 static func _pbr_tex(set_name: String, kind: String) -> Texture2D:
@@ -719,6 +736,67 @@ func _cool_stone(root: Node) -> void:
 		mmi.material_override = sm
 
 
+## Mean luminance of a texture, sampled sparsely. A tint chosen against a flat colour would
+## darken the piece a second time once it is multiplied by a texture, so the cloth pass divides
+## this mean back out of its tint.
+static func _tex_mean(t: Texture2D) -> float:
+	var key := t.resource_path
+	if _tex_mean_cache.has(key):
+		return _tex_mean_cache[key]
+	var img := t.get_image()
+	var m := 1.0
+	if img != null:
+		var w := img.get_width()
+		var h := img.get_height()
+		var sum := 0.0
+		var n := 0
+		var step := maxi(1, int(maxf(float(w), float(h)) / 64.0))
+		for y in range(0, h, step):
+			for x in range(0, w, step):
+				var c := img.get_pixel(x, y)
+				sum += 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
+				n += 1
+		if n > 0:
+			m = sum / float(n)
+	_tex_mean_cache[key] = m
+	return m
+
+
+## The cloth-pass pieces: a triplanar material built from the set their own material name points
+## at, carrying the tint the cloth pass worked out for them.
+static func _cloth_triplanar(set_name: String, tint: Color) -> ShaderMaterial:
+	var key := set_name + "|" + str(tint)
+	if _cloth_cache.has(key):
+		return _cloth_cache[key]
+	var sh := load(CLOTH_TRIPLANAR_SHADER) as Shader
+	if sh == null:
+		return null
+	var tile := 2.2
+	if PBR_SETS.has(set_name):
+		tile = 1.0 / maxf(float(PBR_SETS[set_name][0]), 0.01)
+	var tex := _pbr_tex(set_name, "diffuse")
+	if tex == null:
+		return null
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("albedo_tex", tex)
+	m.set_shader_parameter("normal_tex", _pbr_tex(set_name, "normal_gl"))
+	m.set_shader_parameter("roughness_tex", _pbr_tex(set_name, "roughness"))
+	m.set_shader_parameter("ao_tex", _pbr_tex(set_name, "ao"))
+	m.set_shader_parameter("tile_scale", tile)
+	var tmean := _tex_mean(tex)
+	var t := tint
+	if tmean > 0.05:
+		t = Color(minf(tint.r / tmean, 1.0), minf(tint.g / tmean, 1.0), minf(tint.b / tmean, 1.0), tint.a)
+	m.set_shader_parameter("tint", Vector3(t.r, t.g, t.b))
+	var e: Array = PBR_SETS.get(set_name, [0.5, 0.6, 0.9, 1.0, Color(1, 1, 1)])
+	m.set_shader_parameter("rough_low", float(e[1]))
+	m.set_shader_parameter("rough_high", float(e[2]))
+	m.set_shader_parameter("normal_strength", float(e[3]))
+	_cloth_cache[key] = m
+	return m
+
+
 func _matte_cloth(root: Node) -> void:
 	for mi in _mesh_instances(root):
 		var mmi := mi as MeshInstance3D
@@ -734,6 +812,23 @@ func _matte_cloth(root: Node) -> void:
 		# the kit's awnings are bright red and white; pull them down to dark wood and cloth
 		sm.albedo_color = Color(
 			sm.albedo_color.r * 0.55, sm.albedo_color.g * 0.48, sm.albedo_color.b * 0.44, sm.albedo_color.a)
+		## These pieces have no uv1 at all, so a texture read through the mesh UV samples one texel
+		## and the whole cart or bag turns into a single flat colour. Project the map from world
+		## position instead; the tint stays exactly as the cloth pass chose it.
+		var set_name := ""
+		var piece := String(root.name)
+		var mesh_name := String(mmi.name)
+		if CLOTH_SETS.has(piece):
+			set_name = CLOTH_SETS[piece]
+		elif CLOTH_SETS.has(mesh_name):
+			set_name = CLOTH_SETS[mesh_name]
+		elif PBR.has(sm.resource_name):
+			set_name = String(PBR[sm.resource_name][0])
+		if set_name != "":
+			var tmat := _cloth_triplanar(set_name, sm.albedo_color)
+			if tmat != null:
+				mmi.material_override = tmat
+				continue
 		mmi.material_override = sm
 
 
