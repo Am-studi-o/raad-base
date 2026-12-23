@@ -801,15 +801,30 @@ func _fix_materials() -> void:
 ##   skin  -> the hood (this model carries no head under it) and the hands, both dark
 ## Everything here is a material override on the instantiated player, so the base file stays intact.
 const HERO_TINT := {
-	## Dark leather, not the pale lavender the mesh shipped with: value 0.12 keeps the layer
-	## contrast the cloak has while sitting in a world whose mean is 51.7.
-	"knight_cloth": Color(0.13, 0.11, 0.10),
+	## Dark leather, not the pale lavender the mesh shipped with. Down from 0.13 with the surface
+	## pass below: the cloak is the darkest mass in a Dark-Souls frame, not the brightest, and a
+	## flat 0.13 measured p50 60.9 against a target of ~39.
+	"knight_cloth": Color(0.085, 0.072, 0.066),
 	## Dark steel. At 0.52 the metal surfaces measured 195+ and read as flat white patches.
 	"knight_metal": Color(0.30, 0.31, 0.34),
 	## The pale surface is the hood itself, not skin: the model has no head under it. Tinted dark
 	## it reads as a dark cowl, which is the closest this mesh gets to a face at gameplay distance.
 	"knight_skin": Color(0.28, 0.26, 0.25),
 }
+
+
+## The hero's cloth and plate had no surface at all: the imported material carried the colour
+## map and nothing else, so at gameplay distance the cloak was one flat tone (std 23.3 against
+## 37.4 for the wall behind it). Both maps are derived from the atlas itself, so they sit in the
+## same UV space as the colour map and the shading lines up with the painted folds - the cheapest
+## surface this mesh can get, and no new artwork to keep in sync.
+const HERO_SURFACE := {
+	"normal": "res://assets/characters/knight_manny_detail_normal.png",
+	"rough": "res://assets/characters/knight_manny_detail_rough.png",
+}
+## The folds in the atlas are shallow after the tint; this is the amount of relief that reads at
+## the distance the player sees him without turning the cloak into corduroy.
+const HERO_NORMAL_SCALE := 1.8
 
 
 ## The shield ships with a colour map, a normal map and an ORM map, and the imported material only
@@ -852,6 +867,8 @@ func _shield_material() -> StandardMaterial3D:
 
 
 func _dress_hero() -> void:
+	var hero_normal := load(HERO_SURFACE["normal"]) as Texture2D
+	var hero_rough := load(HERO_SURFACE["rough"]) as Texture2D
 	var stack: Array = [player]
 	var done := 0
 	while not stack.is_empty():
@@ -878,6 +895,18 @@ func _dress_hero() -> void:
 				continue
 			m.albedo_color = m.albedo_color * (HERO_TINT[key] as Color)
 			m.roughness = maxf(m.roughness, 0.85)
+			# Cloth and plate only: the skin surface is the hood and the hands, and relief there
+			# reads as noise. The roughness map multiplies the base value, so the base stays high
+			# and the map carries the variation (0.52-0.84 effective) instead of a flat 0.85.
+			if key == "knight_cloth" or key == "knight_metal":
+				if hero_normal != null:
+					m.normal_enabled = true
+					m.normal_texture = hero_normal
+					m.normal_scale = HERO_NORMAL_SCALE
+				if hero_rough != null:
+					m.roughness = 0.95
+					m.roughness_texture = hero_rough
+					m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 			# Metal without a reflection probe renders black: the same lesson the shield taught. The
 			# hero's plates are lit by their albedo and the moon, not by a metal response, so the
 			# metal response is switched off and the approved tints stay exactly as they are.
