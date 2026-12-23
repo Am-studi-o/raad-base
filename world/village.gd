@@ -27,6 +27,7 @@ func build() -> Dictionary:
 	_build_streets()
 	_build_square()
 	_build_rampart()
+	_build_skyline()
 	_build_landmarks()
 	_build_ruins()
 	_build_houses()
@@ -985,6 +986,48 @@ func _build_landmarks() -> void:
 		var n := _place(str(spot["piece"]), spot["pos"], 0.0, spot["fit"].x, spot["fit"].y, true)
 		if n != null:
 			landmarks += 1
+
+
+# ---------------------------------------------------------------- skyline
+
+## The opening camera looks up the street, and the only thing it sees past the houses is the north
+## rampart: 5.5 m of wall at forty metres, which sits under the horizon line and leaves a band of
+## empty gradient above it. Measured on the live build, the left two thirds of that band has a
+## standard deviation of 3.6 - a smooth ramp with nothing in it, 14.6% of the frame.
+##
+## The village already owns five towers, but every one of them is placed inside the walls at a 7 m
+## footprint, so none of them rises above the rampart. This row is the far side of the town: the
+## same pieces, standing outside the map behind the wall, scaled by height instead of by footprint,
+## and wearing the same stone as everything else. They carry no colliders on purpose - the rampart
+## already stops the player, and a silhouette forty metres away does not need a physics body.
+func _build_skyline() -> void:
+	var spots := [
+		{"piece": "stone_tower_02", "x": 18.0, "z": -24.0, "height": 22.0},
+		{"piece": "watch_tower", "x": 34.0, "z": -26.0, "height": 17.0},
+		{"piece": "stone_tower_01", "x": 52.0, "z": -23.0, "height": 20.0},
+		{"piece": "watch_tower", "x": 70.0, "z": -25.0, "height": 16.0},
+		{"piece": "stone_tower_02", "x": 88.0, "z": -24.0, "height": 24.0},
+	]
+	var raised := 0
+	for spot in spots:
+		var node := _piece(str(spot["piece"]))
+		if node == null:
+			continue
+		fill_blank_materials(node)
+		_dress_pbr(node)
+		_cool_stone(node)
+		add_child(node)
+		node.rotation.y = PI
+		var bounds := _local_box(node)
+		if bounds.size.y < 0.001:
+			node.queue_free()
+			continue
+		var s := float(spot["height"]) / bounds.size.y
+		node.scale = Vector3.ONE * s
+		bounds = _local_box(node)
+		node.position = Vector3(float(spot["x"]), -bounds.position.y, float(spot["z"]))
+		raised += 1
+	print("[RAAD-GODOT] skyline_raised=%d" % raised)
 
 
 # ---------------------------------------------------------------- ruins
