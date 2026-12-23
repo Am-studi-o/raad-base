@@ -579,15 +579,6 @@ const PBR := {
 	"DarkGrey": ["stone_wall_04", 2.6],
 	"BrickRed": ["stone_wall_04", 2.6],
 	"Brown": ["medieval_wood", 2.0],
-	## The props and the tower use their own material names. Without these they kept the flat
-	## colour they were exported with and read as painted cardboard next to the dressed buildings:
-	## 85 surfaces of Wood, 109 of DarkWood, 22 of Bag, 17 of Hay and the rest were still blank.
-	"DarkWood": ["dark_planks", 2.2],
-	"Bag": ["medieval_wood", 2.0],
-	"Hay": ["reed_roof_04", 2.2],
-	"Tower_Dark": ["castle_wall_slates", 3.0],
-	"Metal": ["rusty_metal_04", 2.4],
-	"Bell": ["rusty_metal_04", 2.0],
 }
 ## The pack's measured per-set parameters: tile_scale is 1 / metres per tile, straight from
 ## manifest.csv, and the two roof tints are the night values the pack ships.
@@ -644,7 +635,6 @@ static func pbr_shader_mat(set_name: String) -> ShaderMaterial:
 
 static var _pbr_cache := {}
 static var _mat_cache := {}
-static var _tex_mean_cache := {}
 
 
 static func _pbr_tex(set_name: String, kind: String) -> Texture2D:
@@ -729,31 +719,6 @@ func _cool_stone(root: Node) -> void:
 		mmi.material_override = sm
 
 
-## Mean luminance of a texture, sampled sparsely: the cloth pass needs it to undo the double
-## darkening that tint-times-texture produces.
-static func _tex_mean(t: Texture2D) -> float:
-	var key := t.resource_path
-	if _tex_mean_cache.has(key):
-		return _tex_mean_cache[key]
-	var img := t.get_image()
-	var m := 1.0
-	if img != null:
-		var w := img.get_width()
-		var h := img.get_height()
-		var sum := 0.0
-		var n := 0
-		var step := maxi(1, int(maxf(float(w), float(h)) / 64.0))
-		for y in range(0, h, step):
-			for x in range(0, w, step):
-				var c := img.get_pixel(x, y)
-				sum += 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
-				n += 1
-		if n > 0:
-			m = sum / float(n)
-	_tex_mean_cache[key] = m
-	return m
-
-
 func _matte_cloth(root: Node) -> void:
 	for mi in _mesh_instances(root):
 		var mmi := mi as MeshInstance3D
@@ -769,28 +734,6 @@ func _matte_cloth(root: Node) -> void:
 		# the kit's awnings are bright red and white; pull them down to dark wood and cloth
 		sm.albedo_color = Color(
 			sm.albedo_color.r * 0.55, sm.albedo_color.g * 0.48, sm.albedo_color.b * 0.44, sm.albedo_color.a)
-		## These pieces take the cloth pass instead of the PBR pass, so they never got a texture: the
-		## carts, fences, bags and hay read as flat painted cardboard beside the dressed buildings.
-		## The tint stays; the grain is what was missing.
-		if PBR.has(sm.resource_name):
-			var entry: Array = PBR[sm.resource_name]
-			var set_name: String = entry[0]
-			var tile: float = entry[1]
-			var tex := _pbr_tex(set_name, "diffuse")
-			if tex != null:
-				sm.albedo_texture = tex
-				sm.uv1_scale = Vector3(tile, tile, 1.0)
-				sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-				## The tint was measured against a flat colour. Multiplying it by a texture whose mean
-				## is below white darkens the piece twice: the carts and bags lost half their value and
-				## the frame's black went from 1.8% to 7.1%. Divide the tint by the texture's own mean
-				## so the piece keeps the brightness the tint was chosen for.
-				var tmean := _tex_mean(tex)
-				if tmean > 0.05:
-					sm.albedo_color = Color(
-						minf(sm.albedo_color.r / tmean, 1.0),
-						minf(sm.albedo_color.g / tmean, 1.0),
-						minf(sm.albedo_color.b / tmean, 1.0), sm.albedo_color.a)
 		mmi.material_override = sm
 
 
