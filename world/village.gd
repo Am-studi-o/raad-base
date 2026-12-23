@@ -990,23 +990,28 @@ func _build_landmarks() -> void:
 
 # ---------------------------------------------------------------- skyline
 
-## The opening camera looks up the street, and the only thing it sees past the houses is the north
-## rampart: 5.5 m of wall at forty metres, which sits under the horizon line and leaves a band of
-## empty gradient above it. Measured on the live build, the left two thirds of that band has a
-## standard deviation of 3.6 - a smooth ramp with nothing in it, 14.6% of the frame.
+## The opening camera looks up the street, and the only thing past the houses is the north rampart:
+## 5.5 m of wall at forty metres, which sits under the horizon line and leaves a band of empty
+## gradient above it (std 3.6 - 14.6% of the frame is a smooth ramp with nothing in it).
 ##
-## The village already owns five towers, but every one of them is placed inside the walls at a 7 m
-## footprint, so none of them rises above the rampart. This row is the far side of the town: the
-## same pieces, standing outside the map behind the wall, scaled by height instead of by footprint,
-## and wearing the same stone as everything else. They carry no colliders on purpose - the rampart
-## already stops the player, and a silhouette forty metres away does not need a physics body.
+## Where a gate can stand is decided by the camera, not by taste. The opening arm sits at
+## (10.3, 2.0, 1.9) with forward (0.969, 0.247) - down the street, tilted 14 degrees towards +z -
+## and a portrait viewport gives it a 40.5 degree horizontal field. The left third of that frame
+## points straight down the street: its centre is at (41, 2) thirty metres out and (72, 3) at
+## sixty. Anything more than about six metres off that axis cannot enter the frame at any distance,
+## which is why a first row placed at z = -24 measured as zero change.
+##
+## So the gate stands across the street itself at x = 72, where the left third looks. The main
+## street is 6.4 m wide here (half 3.2 in RaadSpec.STREETS) and bows to z = 1.83, and the posts sit
+## 12.5 m apart: the clear opening is about 7.5 m, wider than the street, so the player walks
+## through the middle of it and never touches a post. Nothing here carries a collider - the posts
+## are outside the walkable street and the gap is wider than the corridor.
 func _build_skyline() -> void:
+	var bow := RaadSpec.street_bow(72.0)
 	var spots := [
-		{"piece": "stone_tower_02", "x": 18.0, "z": -24.0, "height": 22.0},
-		{"piece": "watch_tower", "x": 34.0, "z": -26.0, "height": 17.0},
-		{"piece": "stone_tower_01", "x": 52.0, "z": -23.0, "height": 20.0},
-		{"piece": "watch_tower", "x": 70.0, "z": -25.0, "height": 16.0},
-		{"piece": "stone_tower_02", "x": 88.0, "z": -24.0, "height": 24.0},
+		{"piece": "stone_tower_01", "x": 72.0, "z": bow - 6.2, "height": 22.0},
+		{"piece": "watch_tower", "x": 72.0, "z": bow + 6.3, "height": 17.0},
+		{"piece": "stone_tower_02", "x": 64.0, "z": -3.0, "height": 16.0},
 	]
 	var raised := 0
 	for spot in spots:
@@ -1027,7 +1032,12 @@ func _build_skyline() -> void:
 		bounds = _local_box(node)
 		node.position = Vector3(float(spot["x"]), -bounds.position.y, float(spot["z"]))
 		raised += 1
-	print("[RAAD-GODOT] skyline_raised=%d" % raised)
+	## The lintel is what turns two towers into a gate: it closes the sky between them, and it lands
+	## in the middle of the empty band rather than at its edge, so the frame reads as enclosed.
+	var beam := RaadBuildings.box(self, Vector3(1.6, 2.4, 12.5), Vector3(72.0, 11.0, bow),
+		RaadBuildings.pbr_world("old_stone_wall"))
+	beam.name = "GateLintel"
+	print("[RAAD-GODOT] skyline_raised=%d gate=1" % raised)
 
 
 # ---------------------------------------------------------------- ruins
