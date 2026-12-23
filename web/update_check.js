@@ -44,6 +44,44 @@
       })
       .catch(function () {});
   }
+
+  // A transfer can stall without failing: the loader sits at some percentage forever and the player
+  // sees a dead page with no explanation. Watch the progress bar, retry once on our own, then say so.
+  var stall = null;
+  var lastValue = -1;
+  var lastMove = Date.now();
+  var retried = sessionStorage.getItem('raad_stall_retry') === '1';
+  function stallBar(text, withButton) {
+    if (stall) { stall.textContent = text; return; }
+    stall = document.createElement('div');
+    stall.textContent = text;
+    stall.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;background:#1b1207;color:#ffe9b8;font:15px/46px sans-serif;text-align:center;border-top:2px solid #8a2a22';
+    if (withButton) {
+      stall.style.cursor = 'pointer';
+      stall.onclick = function () { sessionStorage.removeItem('raad_stall_retry'); location.reload(); };
+    }
+    document.body.appendChild(stall);
+  }
+  function watchProgress() {
+    if (window.__RAAD) { if (stall) { stall.remove(); stall = null; } return; }
+    var p = document.getElementById('status-progress');
+    if (p) {
+      var v = Number(p.value) || 0;
+      if (v !== lastValue) { lastValue = v; lastMove = Date.now(); }
+      else if (Date.now() - lastMove > 20000) {
+        if (!retried) {
+          retried = true;
+          sessionStorage.setItem('raad_stall_retry', '1');
+          stallBar('التحميل واقف - بجرب تاني\u2026 / Loading stalled - retrying\u2026', false);
+          setTimeout(function () { location.reload(); }, 1200);
+          return;
+        }
+        stallBar('التحميل واقف. اضغط لإعادة المحاولة / Loading stalled. Tap to retry', true);
+      }
+    }
+    setTimeout(watchProgress, 1000);
+  }
+  setTimeout(watchProgress, 1500);
   setTimeout(check, 4000);
   setInterval(check, 60000);
 })();
