@@ -398,13 +398,12 @@ func _lighting() -> void:
 	## far edges catching the cold. That single direction is what the ambient used to take away.
 	var moon := DirectionalLight3D.new()
 	moon.name = "Moon"
-	## Cooler than this and the moon's own light joins the blue ambient on every lit surface, which
-	## is why 62% of the frame measured cool against 10% warm: the picture read grey because it was
-	## one colour, not because it was dark. Warming it separates what the moon lights from what the
-	## ambient fills, and that separation is the mood. Scaled so the colour warms without the
-	## light getting brighter: the plain warm value lifted luminance 7.3% and collapsed saturation
-	## from 0.32 to 0.08, which is a white light, not a warm one.
-	moon.light_color = Color(0.690, 0.671, 0.746)
+	## Tried warm (0.690, 0.671, 0.746) and reverted. It did move the warm share - from 10.6% to
+	## 34.1% - but three times past the target and on the wrong surfaces: the slate roofs lost their
+	## blue (R-B went from -51 to -21) and the paving went warm, so the frame became a warm scene
+	## under a blue sky instead of warm light against cold shadow. One light that touches everything
+	## cannot separate anything; the fires are the tool for that. Back to the cold moon.
+	moon.light_color = Color(0.60, 0.68, 0.92)
 	moon.light_energy = 1.25
 	moon.rotation = Vector3(deg_to_rad(-20.0), deg_to_rad(-40.0), 0.0)
 	moon.shadow_enabled = true
