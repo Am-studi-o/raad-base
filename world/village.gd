@@ -1009,6 +1009,10 @@ func _build_landmarks() -> void:
 func _build_skyline() -> void:
 	var bow := RaadSpec.street_bow(72.0)
 	var stone := RaadBuildings.pbr_world("old_stone_wall")
+	## Double-sided: this wall's camera-facing side came out at zero on every channel, and zero under
+	## a 0.35 ambient is a backface, not a shadow. It is the same stone the gate and the rampart
+	## wear, so making it double-sided costs nothing there and cannot leave a face unlit.
+	stone.cull_mode = BaseMaterial3D.CULL_DISABLED
 	## Built from boxes, not from the kit. Three kit pieces were placed on this line and none of them
 	## ever appeared in the frame: they measured as towers (the guard passed, tallest 17 m) and were
 	## still invisible, so the kit is out of this job. The rampart and the lintel are boxes and both
@@ -1041,30 +1045,30 @@ func _build_skyline() -> void:
 	## where the open sky between the north pier and the timber building starts. The piers are 20 and
 	## 16 m at 62 m; the wall tops land 75-115 px below them, so this reads as a wall under a gate
 	## rather than as a second gate.
-	## Each segment is turned a few degrees about its own vertical axis. Square-on to the camera the
-	## face got no side light from the moon or the torches and rendered as a flat black panel - a hole
-	## in the frame rather than a shadow. Angled, the same face catches the light at a grazing angle
-	## and reads as stone. The angles alternate so no two neighbours face the same way, and the line
-	## still reads as one wall because the centres stay on it.
+	## The face of this wall rendered as pure black - zero on every channel, which is not a shadow:
+	## with the ambient at 0.35 no lit surface reaches zero. Zero means the face receives no light at
+	## all, which is a backface. Turning the segments to catch side light made it worse (the black
+	## pixel count nearly doubled), so the segments stay square to the street and the material is made
+	## double-sided instead: stone reads the same from both sides, and a wall you can see through is
+	## worse than one lit oddly.
 	var segments := [
-		{"x0": 66.0, "x1": 72.0, "h": 8.6, "yaw": 20.0},
-		{"x0": 56.0, "x1": 64.5, "h": 7.8, "yaw": -18.0},
-		{"x0": 50.5, "x1": 54.5, "h": 7.2, "yaw": 22.0},
-		{"x0": 44.0, "x1": 49.0, "h": 6.5, "yaw": -16.0},
-		{"x0": 34.0, "x1": 42.5, "h": 5.6, "yaw": 18.0},
+		{"x0": 66.0, "x1": 72.0, "h": 8.6},
+		{"x0": 56.0, "x1": 64.5, "h": 7.8},
+		{"x0": 50.5, "x1": 54.5, "h": 7.2},
+		{"x0": 44.0, "x1": 49.0, "h": 6.5},
+		{"x0": 34.0, "x1": 42.5, "h": 5.6},
 	]
 	for seg in segments:
 		var x0 := float(seg["x0"])
 		var x1 := float(seg["x1"])
 		var h := float(seg["h"])
 		var run := x1 - x0
-		var yaw := deg_to_rad(float(seg["yaw"]))
 		var wall := RaadBuildings.box(self, Vector3(run, h, 1.1),
-			Vector3((x0 + x1) * 0.5, h * 0.5, north_z), stone, yaw)
+			Vector3((x0 + x1) * 0.5, h * 0.5, north_z), stone)
 		wall.name = "GateRuin"
 		## A broken top: one block along part of the run, so the wall does not read as one cast slab.
 		RaadBuildings.box(self, Vector3(run * 0.4, h * 0.35, 1.1),
-			Vector3(x0 + run * 0.3, h + h * 0.175, north_z), stone, yaw)
+			Vector3(x0 + run * 0.3, h + h * 0.175, north_z), stone)
 	print("[RAAD-GODOT] gate_wall=5 from x=72 to x=34 at z=%.2f" % north_z)
 
 
