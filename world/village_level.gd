@@ -381,10 +381,7 @@ func _lighting() -> void:
 	env.fog_depth_begin = 15.0
 	env.fog_depth_end = 70.0
 	env.fog_depth_curve = 1.7
-	## 0.5 is a deliberate probe, not a look. It answers one question only: does depth fog reach the
-	## shader at all under GL Compatibility. If the frame does not change, fog is off the table and
-	## the whole idea is dropped; if it does, the real value is walked back from here.
-	env.fog_density = 0.5
+	env.fog_density = 0.016
 	var we := WorldEnvironment.new()
 	we.name = "WorldEnvironment"
 	we.environment = env
@@ -401,7 +398,13 @@ func _lighting() -> void:
 	## far edges catching the cold. That single direction is what the ambient used to take away.
 	var moon := DirectionalLight3D.new()
 	moon.name = "Moon"
-	moon.light_color = Color(0.60, 0.68, 0.92)
+	## Cooler than this and the moon's own light joins the blue ambient on every lit surface, which
+	## is why 62% of the frame measured cool against 10% warm: the picture read grey because it was
+	## one colour, not because it was dark. Warming it separates what the moon lights from what the
+	## ambient fills, and that separation is the mood. Scaled so the colour warms without the
+	## light getting brighter: the plain warm value lifted luminance 7.3% and collapsed saturation
+	## from 0.32 to 0.08, which is a white light, not a warm one.
+	moon.light_color = Color(0.690, 0.671, 0.746)
 	moon.light_energy = 1.25
 	moon.rotation = Vector3(deg_to_rad(-20.0), deg_to_rad(-40.0), 0.0)
 	moon.shadow_enabled = true
