@@ -1014,6 +1014,7 @@ func _build_skyline() -> void:
 		{"piece": "stone_tower_02", "x": 64.0, "z": -3.0, "height": 16.0},
 	]
 	var raised := 0
+	var tallest := 0.0
 	for spot in spots:
 		var node := _piece(str(spot["piece"]))
 		if node == null:
@@ -1024,20 +1025,34 @@ func _build_skyline() -> void:
 		add_child(node)
 		node.rotation.y = PI
 		var bounds := _local_box(node)
-		if bounds.size.y < 0.001:
+		## Scale on the piece's largest dimension, not on Y alone. The kit's pieces are not all built
+		## to the same up axis, and a Y-only scale made the first attempt enormous instead of tall:
+		## the camera ended up inside the piers and the frame showed a lintel with nothing under it.
+		var widest := maxf(bounds.size.x, maxf(bounds.size.y, bounds.size.z))
+		if widest < 0.001:
 			node.queue_free()
 			continue
-		var s := float(spot["height"]) / bounds.size.y
+		var s := clampf(float(spot["height"]) / widest, 0.01, 12.0)
 		node.scale = Vector3.ONE * s
 		bounds = _local_box(node)
+		## A piece that did not come out tower-shaped is not worth a silhouette: drop it rather than
+		## leave something the wrong size standing in the frame.
+		if bounds.size.y < 0.5 * float(spot["height"]):
+			print("[RAAD-GODOT] skyline skip %s: measured height %.2f" % [str(spot["piece"]), bounds.size.y])
+			node.queue_free()
+			continue
 		node.position = Vector3(float(spot["x"]), -bounds.position.y, float(spot["z"]))
+		tallest = maxf(tallest, bounds.size.y)
 		raised += 1
 	## The lintel is what turns two towers into a gate: it closes the sky between them, and it lands
 	## in the middle of the empty band rather than at its edge, so the frame reads as enclosed.
-	var beam := RaadBuildings.box(self, Vector3(1.6, 2.4, 12.5), Vector3(72.0, 11.0, bow),
-		RaadBuildings.pbr_world("old_stone_wall"))
-	beam.name = "GateLintel"
-	print("[RAAD-GODOT] skyline_raised=%d gate=1" % raised)
+	if tallest > 1.0:
+		var beam := RaadBuildings.box(self, Vector3(1.6, 2.4, 12.5),
+			Vector3(72.0, tallest * 0.5, bow), RaadBuildings.pbr_world("old_stone_wall"))
+		beam.name = "GateLintel"
+		print("[RAAD-GODOT] skyline_raised=%d gate=1 tallest=%.2f beam_y=%.2f" % [raised, tallest, tallest * 0.5])
+	else:
+		print("[RAAD-GODOT] skyline_raised=0 gate=0 - no pier stood up, so no lintel either")
 
 
 # ---------------------------------------------------------------- ruins
