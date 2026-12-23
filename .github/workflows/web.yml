@@ -99,6 +99,7 @@ jobs:
           python3 -c "import json,re; p='index.html'; s=open(p,encoding='utf-8').read(); m=re.search(r'GODOT_CONFIG = (\{.*?\});', s, re.S); c=json.loads(m.group(1)); old=[k for k in c['fileSizes'] if k.endswith('.pck')][0]; size=c['fileSizes'][old]; name='index.${SHA_SHORT}.pck'; c['fileSizes'][name]=size; c['fileSizes'].pop(old); c['mainPack']=name; s=s[:m.start(1)]+json.dumps(c)+s[m.end(1):]; open(p,'w',encoding='utf-8').write(s); print('mainPack', c['mainPack'])"
           grep -o '"mainPack": *"[^"]*"' index.html
           cp ../../web/update_check.js update_check.js
+          cp ../../web/sw.js sw.js
           printf '{"commit":"%s"}' "$GITHUB_SHA" > version.json
           cat version.json
           sed -i 's|</body>|<script src="update_check.js"></script></body>|' index.html

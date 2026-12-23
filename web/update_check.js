@@ -81,6 +81,11 @@
     }
     setTimeout(watchProgress, 1000);
   }
+  // Keep the wasm and the pack across visits; see sw.js for why it revalidates instead of
+  // serving whatever it cached first.
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
   setTimeout(watchProgress, 1500);
   setTimeout(check, 4000);
   setInterval(check, 60000);
