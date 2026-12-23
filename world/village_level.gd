@@ -351,10 +351,12 @@ func _lighting() -> void:
 	## the only bright thing in the street).
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.24, 0.31, 0.48)
-	## 0.35 flattened the frame: a third of it sat inside one grey band (40-70), so the scene read
-	## as dim rather than dark. Ambient only lifts shadow, it does not shape anything, so it comes
-	## down and the moon keeps the silhouette. The colour stays: it is what makes the night blue.
-	env.ambient_light_energy = 0.16
+	## Tried at 0.16 to open the shadows: the frame median moved 1.3%, the flat 40-70 band did not
+	## budge, and the right wall's median fell from 21.3 to 14.0 for nothing. Ambient only lifts
+	## shadow, it does not shape anything, so it was never going to fix a flat picture. Back at
+	## 0.35 until a lever that actually shapes the light lands. The colour stays: it is what makes
+	## the night blue.
+	env.ambient_light_energy = 0.35
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	## 1.80 lifted the whole frame after every light had done its work, which is why dropping the
 	## ambient from 0.35 to 0.16 moved the frame median by 1.3%: the exposure was putting back what
@@ -379,7 +381,10 @@ func _lighting() -> void:
 	env.fog_depth_begin = 15.0
 	env.fog_depth_end = 70.0
 	env.fog_depth_curve = 1.7
-	env.fog_density = 0.016
+	## 0.5 is a deliberate probe, not a look. It answers one question only: does depth fog reach the
+	## shader at all under GL Compatibility. If the frame does not change, fog is off the table and
+	## the whole idea is dropped; if it does, the real value is walked back from here.
+	env.fog_density = 0.5
 	var we := WorldEnvironment.new()
 	we.name = "WorldEnvironment"
 	we.environment = env
