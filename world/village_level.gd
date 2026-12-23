@@ -351,7 +351,10 @@ func _lighting() -> void:
 	## the only bright thing in the street).
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.24, 0.31, 0.48)
-	env.ambient_light_energy = 0.35
+	## 0.35 flattened the frame: a third of it sat inside one grey band (40-70), so the scene read
+	## as dim rather than dark. Ambient only lifts shadow, it does not shape anything, so it comes
+	## down and the moon keeps the silhouette. The colour stays: it is what makes the night blue.
+	env.ambient_light_energy = 0.16
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.80
 	env.adjustment_enabled = true
