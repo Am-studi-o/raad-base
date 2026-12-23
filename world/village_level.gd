@@ -822,9 +822,11 @@ const HERO_SURFACE := {
 	"normal": "res://assets/characters/knight_manny_detail_normal.png",
 	"rough": "res://assets/characters/knight_manny_detail_rough.png",
 }
-## The folds in the atlas are shallow after the tint; this is the amount of relief that reads at
-## the distance the player sees him without turning the cloak into corduroy.
-const HERO_NORMAL_SCALE := 1.8
+## Switched off: the map derived from the atlas read as speckle and smeared vertical streaks at
+## gameplay distance, not as weave - the pale dots read as dirt on the shoulder and collar, and
+## softening the relief only made dirty cloth instead of clean cloth. The roughness map stays and
+## carries the variation on its own; raising this number brings the relief back.
+const HERO_NORMAL_SCALE := 0.0
 
 
 ## The shield ships with a colour map, a normal map and an ORM map, and the imported material only
@@ -899,7 +901,7 @@ func _dress_hero() -> void:
 			# reads as noise. The roughness map multiplies the base value, so the base stays high
 			# and the map carries the variation (0.52-0.84 effective) instead of a flat 0.85.
 			if key == "knight_cloth" or key == "knight_metal":
-				if hero_normal != null:
+				if hero_normal != null and HERO_NORMAL_SCALE > 0.0:
 					m.normal_enabled = true
 					m.normal_texture = hero_normal
 					m.normal_scale = HERO_NORMAL_SCALE
