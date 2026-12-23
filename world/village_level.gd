@@ -418,6 +418,8 @@ func _build_world() -> void:
 	_lift_plant_materials.call_deferred()
 	_darken_ground_materials.call_deferred()
 	_clamp_night_materials.call_deferred()
+	## After the clamp: the enemy pass sets its own values and must not be flattened by it.
+	_dress_enemy_materials.call_deferred()
 	_veg = veg.build()
 
 
@@ -1121,6 +1123,62 @@ func _exclude_from_camera(e: Node3D) -> void:
 
 ## Every enemy gets one camera-side key light: a body that stands in the dark has to read as a
 ## body, and the level's own lighting leaves them at silhouette brightness.
+## Every part of an enemy wears the same material: armour, helm, cloth and body all arrive at one
+## value (0.30/0.28/0.26), so the figure reads as a single flat cut-out with no separation between
+## metal and cloth. Each part gets its own copy with its own value, and a rim from the camera side
+## so the silhouette holds against the dark street. The eye is left exactly as it is.
+const ENEMY_VALUES := {
+	"armor": [Color(0.34, 0.35, 0.38), 0.22, 0.60],
+	"helm": [Color(0.36, 0.37, 0.40), 0.26, 0.55],
+	"mannyquinn": [Color(0.20, 0.19, 0.19), 0.10, 0.92],
+	"body": [Color(0.27, 0.24, 0.22), 0.10, 0.90],
+	"lashes": [Color(0.10, 0.09, 0.09), 0.00, 0.95],
+}
+const ENEMY_RIM := 0.30
+const ENEMY_RIM_TINT := 0.30
+
+
+func _dress_enemy_materials() -> void:
+	var group := find_child("Enemies", true, false)
+	if group == null:
+		return
+	var done := 0
+	for e in group.get_children():
+		for mi in e.find_children("*", "MeshInstance3D", true, false):
+			var m := mi as MeshInstance3D
+			if m == null or m.mesh == null:
+				continue
+			var nm := str(m.name).to_lower()
+			if nm.contains("eye"):
+				continue
+			var spec: Array = []
+			for k in ENEMY_VALUES.keys():
+				if nm.contains(k):
+					spec = ENEMY_VALUES[k]
+					break
+			if spec.is_empty():
+				continue
+			for i in m.mesh.get_surface_count():
+				var src := m.get_active_material(i)
+				var sm := src.duplicate() as StandardMaterial3D
+				if sm == null:
+					continue
+				## Surface 1 of the body is the skin; keep it a shade warmer than the cloth.
+				var col: Color = spec[0]
+				if nm.contains("mannyquinn") and i > 0:
+					col = Color(col.r + 0.10, col.g + 0.06, col.b + 0.04)
+				sm.albedo_color = col
+				sm.metallic_specular = float(spec[1])
+				sm.roughness = float(spec[2])
+				sm.metallic = 0.0
+				sm.rim_enabled = true
+				sm.rim = ENEMY_RIM
+				sm.rim_tint = ENEMY_RIM_TINT
+				m.set_surface_override_material(i, sm)
+				done += 1
+	print("[ENEMYMAT] surfaces dressed=%d" % done)
+
+
 func _add_enemy_light(e: Node3D) -> void:
 	var rig := Node.new()
 	rig.name = "EnemyLight"

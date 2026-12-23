@@ -809,15 +809,21 @@ func _matte_cloth(root: Node) -> void:
 		sm.roughness = 0.95
 		sm.metallic = 0.0
 		sm.metallic_specular = 0.15
+		var piece := String(root.name)
+		var mesh_name := String(mmi.name)
 		# the kit's awnings are bright red and white; pull them down to dark wood and cloth
+		var tint := Color(0.55, 0.48, 0.44)
+		## The hay bale on the cart is the only saturated gold in a frame that is cold everywhere
+		## else, and the director read it as the warm thing pulling the eye. Straw stays warm, but
+		## the tint pulls red down harder than blue so it loses the orange and stops shouting.
+		if piece == "Hay" or mesh_name == "Hay":
+			tint = Color(0.60, 0.60, 0.63)
 		sm.albedo_color = Color(
-			sm.albedo_color.r * 0.55, sm.albedo_color.g * 0.48, sm.albedo_color.b * 0.44, sm.albedo_color.a)
+			sm.albedo_color.r * tint.r, sm.albedo_color.g * tint.g, sm.albedo_color.b * tint.b, sm.albedo_color.a)
 		## These pieces have no uv1 at all, so a texture read through the mesh UV samples one texel
 		## and the whole cart or bag turns into a single flat colour. Project the map from world
 		## position instead; the tint stays exactly as the cloth pass chose it.
 		var set_name := ""
-		var piece := String(root.name)
-		var mesh_name := String(mmi.name)
 		if CLOTH_SETS.has(piece):
 			set_name = CLOTH_SETS[piece]
 		elif CLOTH_SETS.has(mesh_name):
@@ -1099,9 +1105,14 @@ func _build_props() -> void:
 ## it suggests a fighter.
 ## Three cloth variants so the three villagers are not the same person three times. Values sit at
 ## the dark end, but a villager has to be readable as a shape at twenty metres, not vanish.
-const VILLAGER_CLOTHES := [Color(0.26, 0.24, 0.20), Color(0.22, 0.23, 0.19), Color(0.28, 0.22, 0.18)]
-const VILLAGER_HOOD := Color(0.18, 0.16, 0.13)
-const VILLAGER_SKIN := Color(0.36, 0.29, 0.23)
+## The villagers measured 0.61 of the ground they stand on: at night, lit only by the braziers, cloth
+## at 0.22-0.28 albedo has nothing left to show. The colours are raised so the robe reads as dyed
+## wool and the skin as skin; the rim is what separates the silhouette from the dark behind it.
+const VILLAGER_CLOTHES := [Color(0.44, 0.39, 0.31), Color(0.35, 0.38, 0.29), Color(0.47, 0.35, 0.26)]
+const VILLAGER_HOOD := Color(0.31, 0.27, 0.21)
+const VILLAGER_SKIN := Color(0.56, 0.44, 0.34)
+const VILLAGER_RIM := 0.45
+const VILLAGER_RIM_TINT := 0.35
 const VILLAGER_HEIGHT := 0.84
 
 
@@ -1111,6 +1122,11 @@ func _villager_material(col: Color, noisy: bool = false) -> StandardMaterial3D:
 	m.roughness = 0.9
 	m.metallic = 0.0
 	m.metallic_specular = 0.0
+	## A rim light on the silhouette: at night the villagers stand against dark ground and their
+	## edge is the only thing that tells a body from a post. Tinted cold so it reads as sky light.
+	m.rim_enabled = true
+	m.rim = VILLAGER_RIM
+	m.rim_tint = VILLAGER_RIM_TINT
 	if noisy:
 		# a flat colour on a primitive reads as plastic: a low-frequency noise map gives the robe
 		# some grain without a texture asset
@@ -1205,10 +1221,17 @@ func _make_villager(i: int) -> Node3D:
 	staff.height = 1.40
 	staff.radial_segments = 6
 	root.add_child(_part(staff, _villager_material(Color(0.17, 0.13, 0.09)), Vector3(0.30, 0.70, 0.06)))
-	# breathing: a slow sway so the street has people in it, not statues
+	# breathing: a slow sway so the street has people in it, not statues. The amplitude is set by
+	# what the camera can actually see: from the player's distance a villager is about sixty pixels
+	# tall, and the old 1.4 degrees moved the silhouette by less than a pixel, which is why the
+	# street read as statues for the whole of a twenty-second clip. The weight shift carries the
+	# motion now and the head follows a beat behind it, so the outline changes shape.
 	var sway := create_tween().set_loops()
-	sway.tween_property(root, "rotation:x", deg_to_rad(1.4), 2.6 + 0.4 * float(i)).set_delay(0.3 * float(i))
-	sway.tween_property(root, "rotation:x", deg_to_rad(-1.0), 3.1 + 0.3 * float(i))
+	sway.tween_property(root, "rotation:z", deg_to_rad(2.6), 3.2 + 0.4 * float(i)).set_delay(0.3 * float(i))
+	sway.tween_property(root, "rotation:z", deg_to_rad(-2.2), 3.6 + 0.3 * float(i))
+	var breathe := create_tween().set_loops()
+	breathe.tween_property(upper, "rotation:x", deg_to_rad(-9.5), 2.4 + 0.3 * float(i)).set_delay(0.5 * float(i))
+	breathe.tween_property(upper, "rotation:x", deg_to_rad(-3.0), 2.8 + 0.3 * float(i))
 	return root
 
 
