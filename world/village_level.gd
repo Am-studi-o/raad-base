@@ -377,9 +377,9 @@ func _lighting() -> void:
 	env.fog_light_color = Color(0.115, 0.132, 0.175)
 	env.fog_sky_affect = 0.0
 	env.fog_depth_begin = 15.0
-	env.fog_depth_end = 105.0
+	env.fog_depth_end = 70.0
 	env.fog_depth_curve = 1.7
-	env.fog_density = 0.0060
+	env.fog_density = 0.016
 	var we := WorldEnvironment.new()
 	we.name = "WorldEnvironment"
 	we.environment = env
