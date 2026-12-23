@@ -1009,16 +1009,6 @@ func _build_landmarks() -> void:
 func _build_skyline() -> void:
 	var bow := RaadSpec.street_bow(72.0)
 	var stone := RaadBuildings.pbr_world("old_stone_wall")
-	## The ruin wall wears a plain material, not the triplanar stone the gate and the rampart use.
-	## On a face nearly parallel to the view direction the triplanar projection lands on the wrong
-	## axis and samples zero, which is why this wall's camera-facing side was pure black (0,0,0) while
-	## the gate beside it - same material, same light - was fine. Making it double-sided changed
-	## nothing, so culling was never the problem: a flat albedo cannot sample anything wrong. The gate
-	## and the rampart keep the triplanar stone; they are not the ones failing.
-	var wall_mat := StandardMaterial3D.new()
-	wall_mat.albedo_color = Color(0.40, 0.40, 0.43)
-	wall_mat.roughness = 0.95
-	wall_mat.metallic = 0.0
 	## Built from boxes, not from the kit. Three kit pieces were placed on this line and none of them
 	## ever appeared in the frame: they measured as towers (the guard passed, tallest 17 m) and were
 	## still invisible, so the kit is out of this job. The rampart and the lintel are boxes and both
@@ -1045,24 +1035,12 @@ func _build_skyline() -> void:
 	## from the pier back towards the building along the same line, in segments of different heights
 	## with gaps between them - a wall that stops and starts is what makes it read as ruin rather
 	## than as a fence. No colliders: the street is south of this line and this is not on any path.
-	## Heights are set per segment, not chosen for looks: the wall runs away from the camera, so a
-	## constant height would leave a top that slopes down the frame. Each height is the one that puts
-	## that segment's top on the same screen line (y = 0.32 of the frame, 271-280 px of 844), which is
-	## where the open sky between the north pier and the timber building starts. The piers are 20 and
-	## 16 m at 62 m; the wall tops land 75-115 px below them, so this reads as a wall under a gate
-	## rather than as a second gate.
-	## The face of this wall rendered as pure black - zero on every channel, which is not a shadow:
-	## with the ambient at 0.35 no lit surface reaches zero. Zero means the face receives no light at
-	## all, which is a backface. Turning the segments to catch side light made it worse (the black
-	## pixel count nearly doubled), so the segments stay square to the street and the material is made
-	## double-sided instead: stone reads the same from both sides, and a wall you can see through is
-	## worse than one lit oddly.
 	var segments := [
-		{"x0": 66.0, "x1": 72.0, "h": 8.6},
-		{"x0": 56.0, "x1": 64.5, "h": 7.8},
-		{"x0": 50.5, "x1": 54.5, "h": 7.2},
-		{"x0": 44.0, "x1": 49.0, "h": 6.5},
-		{"x0": 34.0, "x1": 42.5, "h": 5.6},
+		{"x0": 66.0, "x1": 72.0, "h": 2.8},
+		{"x0": 56.0, "x1": 64.5, "h": 2.2},
+		{"x0": 50.5, "x1": 54.5, "h": 1.4},
+		{"x0": 44.0, "x1": 49.0, "h": 3.0},
+		{"x0": 34.0, "x1": 42.5, "h": 1.7},
 	]
 	for seg in segments:
 		var x0 := float(seg["x0"])
@@ -1070,11 +1048,11 @@ func _build_skyline() -> void:
 		var h := float(seg["h"])
 		var run := x1 - x0
 		var wall := RaadBuildings.box(self, Vector3(run, h, 1.1),
-			Vector3((x0 + x1) * 0.5, h * 0.5, north_z), wall_mat)
+			Vector3((x0 + x1) * 0.5, h * 0.5, north_z), stone)
 		wall.name = "GateRuin"
 		## A broken top: one block along part of the run, so the wall does not read as one cast slab.
 		RaadBuildings.box(self, Vector3(run * 0.4, h * 0.35, 1.1),
-			Vector3(x0 + run * 0.3, h + h * 0.175, north_z), wall_mat)
+			Vector3(x0 + run * 0.3, h + h * 0.175, north_z), stone)
 	print("[RAAD-GODOT] gate_wall=5 from x=72 to x=34 at z=%.2f" % north_z)
 
 
