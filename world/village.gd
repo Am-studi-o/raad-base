@@ -498,6 +498,29 @@ static func fill_blank_materials(root: Node) -> int:
 	return filled
 
 
+## The gazebo's slate roof is the brightest surface in the opening frame (reviewer p50 121.7 against a
+## target under 80). Its visible material is the PBR shader override, not the GLB material, so the tint on
+## that shader is the only thing that moves the pixel.
+const GAZEBO_ROOF_TINT :float = 0.6
+
+func _tint_piece(root: Node, factor: float) -> void:
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		var mmi := mi as MeshInstance3D
+		if mmi.mesh == null:
+			continue
+		for si in mmi.mesh.get_surface_count():
+			var src := mmi.get_surface_override_material(si) as ShaderMaterial
+			if src == null:
+				continue
+			var sm := src.duplicate() as ShaderMaterial
+			var t = sm.get_shader_parameter("tint")
+			if t is Color:
+				var c: Color = t
+				sm.set_shader_parameter("tint", Color(c.r * factor, c.g * factor, c.b * factor, c.a))
+			elif t is Vector3:
+				sm.set_shader_parameter("tint", (t as Vector3) * factor)
+			mmi.set_surface_override_material(si, sm)
+
 func _place(name: String, pos: Vector3, yaw: float, fit_x: float, fit_z: float, with_collider: bool) -> Node3D:
 	var node := _piece(name)
 	if node == null:
@@ -511,6 +534,8 @@ func _place(name: String, pos: Vector3, yaw: float, fit_x: float, fit_z: float, 
 	else:
 		_dress_pbr(node)
 		_cool_stone(node)
+	if name == "gazebo":
+		_tint_piece(node, GAZEBO_ROOF_TINT)
 	add_child(node)
 	var bounds := _local_box(node)
 	if bounds.size.x < 0.001 or bounds.size.z < 0.001:

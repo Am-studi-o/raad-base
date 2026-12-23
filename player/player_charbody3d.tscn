@@ -1,7 +1,7 @@
 [gd_scene load_steps=251 format=3 uid="uid://bn7vh6v8mmgja"]
 
 [ext_resource type="Script" path="res://player/player_charbody3D.gd" id="1_4per7"]
-[ext_resource type="PackedScene" path="res://assets/characters/knight_manny.glb" id="2_74vsj"]
+[ext_resource type="PackedScene" path="res://assets/characters/hero_bh.glb" id="2_74vsj"]
 [ext_resource type="AnimationLibrary" uid="uid://d3h8qu2uqwwdf" path="res://player/animation_libraries/MeleeLib.res" id="3_8tvpy"]
 [ext_resource type="Script" path="res://player/player_anim_tree.gd" id="3_f2g20"]
 [ext_resource type="Script" path="res://player/equipment_system/equipment_system.gd" id="4_bebk6"]
@@ -1079,7 +1079,7 @@ animation = &"MeleeLib/LightFalling"
 animation = &"MeleeLib/root-LightStrafe45L"
 
 [sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_gj7c0"]
-animation = &"MeleeLib/root-LightWalking"
+animation = &"MeleeLib/LightWalking"
 play_mode = 1
 
 [sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_td4vn"]
@@ -1087,10 +1087,10 @@ animation = &"MeleeLib/root-LightStrafe45L"
 play_mode = 1
 
 [sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_rq1tm"]
-animation = &"MeleeLib/root-LightRunning"
+animation = &"MeleeLib/LightRunning"
 
 [sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_liys1"]
-animation = &"MeleeLib/root-LightRunning"
+animation = &"MeleeLib/LightRunning"
 play_mode = 1
 
 [sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_6wp65"]
@@ -1104,7 +1104,7 @@ animation = &"MeleeLib/root-LightStrafeL"
 animation = &"MeleeLib/root-LightStrafeR"
 
 [sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_6clv1"]
-animation = &"MeleeLib/root-LightWalking"
+animation = &"MeleeLib/LightWalking"
 
 [sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_c22ce"]
 animation = &"MeleeLib/LightIdle"
@@ -1177,7 +1177,7 @@ graph_offset = Vector2(-140.312, -54.2488)
 animation = &"MeleeLib/LightFalling"
 
 [sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_esnip"]
-animation = &"MeleeLib/root-Sprint"
+animation = &"MeleeLib/Sprint"
 
 [sub_resource type="AnimationNodeStateMachineTransition" id="AnimationNodeStateMachineTransition_al24l"]
 xfade_time = 0.1
