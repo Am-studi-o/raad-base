@@ -84,10 +84,9 @@ RESULT path brute  start_hp=500 hits_to_kill=25 dead=true
 
 ## Round 3 — real test enemy + combat numbers
 
-**Test enemy: the Cave Troll.** The model itself is NOT in this branch (13.8 MB, would blow the review
-bundle). Fetch it from Drive, file id `1CqH-162GSmRBqUJbmiX5Hx2sV9gvqiRr` in the «وحوش» / `06 - Troll`
-folder, and save it as `assets/enemies/troll/troll.glb`; everything else in this branch expects that
-path. It is the Sketchfab model bceb1cb4..., its OWN
+**Test enemy: the Cave Troll.** The model IS in this branch at
+`assets/enemies/troll/troll.glb`, so a clone is self-contained and runnable: the branch carries
+`hero_strong.glb`, `bastard_sword.glb` and `troll.glb`. It is the Sketchfab model bceb1cb4..., its OWN
 117-bone skeleton and its OWN eight clips (`idle, idle_break, walk, run, attack1, attack2,
 take_damage, death`). Not a reskin, not a mannequin, not a renamed copy of another set.
 `enemy/troll_enemy.gd` + `enemy/troll_enemy.tscn`, 100 hp from `enemy/stats_troll_small.tres`,
