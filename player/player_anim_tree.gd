@@ -33,7 +33,13 @@ var guard_value :float = 0.0
 
 signal animation_measured
 
+## The locomotion playback rate. The node's scale does not survive the scene file (it reads back as 1.0
+## at runtime), so it is written here once the tree exists. The stride of the clip and the body speed are
+## scaled by the same number, which is what keeps a planted foot from sliding.
+const LOCO_TIME_SCALE :float = 2.42
+
 func _ready():
+	_apply_loco_time_scale()
 	add_child(attack_timer)
 	attack_timer.one_shot = true
 	attack_timer.timeout.connect(_on_attack_timer_timeout)
@@ -199,6 +205,19 @@ func set_ladder():
 	print(player_node.input_dir.y)
 	set("parameters/MovementStates/LADDER_tree/LadderTime/scale",-player_node.input_dir.y)
 			
+## The locomotion blend space may be wrapped in a small blend tree (so a TimeScale node can drive the
+## playback speed); in that case the blend position lives one level deeper, under /BS.
+func _apply_loco_time_scale() -> void:
+	var p := "parameters/MovementStates/" + weapon_type + "_tree/MoveStrafe/TS/scale"
+	if get(p) != null:
+		set(p, LOCO_TIME_SCALE)
+
+func _loco_blend_path() -> String:
+	var base := "parameters/MovementStates/" + weapon_type + "_tree/MoveStrafe"
+	if get(base + "/blend_position") != null:
+		return base + "/blend_position"
+	return base + "/BS/blend_position"
+
 func set_strafe():
 	# Strafe left and right animations run by the player's velocity cross product
 	# Forward and back are acording to input, since direction changes by fixed camera orientation
@@ -209,18 +228,18 @@ func set_strafe():
 	else:
 		# apply input as a magnatude for more natural run versus walk animation blending
 		new_blend *= Vector2(abs(player_node.input_dir.x),abs(player_node.input_dir.y)) 
-	lerp_movement = get("parameters/MovementStates/" + weapon_type + "_tree/MoveStrafe/blend_position")
+	lerp_movement = get(_loco_blend_path())
 	lerp_movement = lerp(lerp_movement,new_blend,.2)
-	set("parameters/MovementStates/" + weapon_type + "_tree/MoveStrafe/blend_position", lerp_movement)
+	set(_loco_blend_path(), lerp_movement)
 
 func set_free_move():
 	# Non-strafing "free" movement, is just the forward input direction.
 	var new_blend = Vector2(0,abs(player_node.input_dir.x) + abs(player_node.input_dir.y))
 	if player_node.slowed:
 		new_blend *= .4 # force a walk speed
-	lerp_movement = get("parameters/MovementStates/" + weapon_type + "_tree/MoveStrafe/blend_position")
+	lerp_movement = get(_loco_blend_path())
 	lerp_movement = lerp(lerp_movement,new_blend,.2)
-	set("parameters/MovementStates/" + weapon_type + "_tree/MoveStrafe/blend_position",lerp_movement)
+	set(_loco_blend_path(), lerp_movement)
 
 
 func _on_animation_started(anim_name):

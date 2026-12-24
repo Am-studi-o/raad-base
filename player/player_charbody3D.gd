@@ -7,9 +7,11 @@ extends CharacterBody3D
 func _bind_hero_rig() -> void:
 	for n in find_children("*", "Skeleton3D", true, false):
 		var sk := n as Skeleton3D
+		_skel = sk
 		if sk.name != "GeneralSkeleton":
 			sk.name = "GeneralSkeleton"
 		sk.unique_name_in_owner = true
+		_setup_foot_ik(sk)
 		for hand_name in ["RightHand", "LeftHand"]:
 			var hand := sk.find_child(hand_name, true, false)
 			if hand == null:
@@ -115,7 +117,19 @@ signal sprint_started
 
 # Movement Mechanics
 var input_dir : Vector2
+## Measured stride correction: the locomotion clips' root track overshoots their real stride by
+## roughly a quarter, which is what read as sliding feet. See set_root_move().
+const LOCOMOTION_STRIDE_SCALE :float = 0.76
+const LOCOMOTION_CLIP_SPEED :float = 2.1
+## Sprint uses the in-place Sprint clip and its own speed: the root-Sprint clip carries root motion that
+## the stride scale then cuts by a quarter, so the feet slide at 6 m/s. Set so the body speed sits on the
+## clip stride - measured, both feet stay locked above 40 % up to about 2.3 m/s.
+const SPRINT_CLIP_SPEED :float = 3.0
+const LOCOMOTION_CLIP_RATE :float = 1.7
 @export var default_speed = 4.0
+## Set by the capture harness (--demo=speed,clip,seconds,prefix,dir); 0 disables it.
+var demo_speed :float = 0.0
+var demo_dir :Vector3 = Vector3.ZERO
 @onready var speed = default_speed
 
 
@@ -142,6 +156,8 @@ enum state {FREE,STATIC,CLIMB}
 signal changed_state(new_state: state)
 
 func _ready():
+	process_priority = 100
+
 	## Corners: the movement here is root motion, so a body pressed into an inner corner has its
 	## slide cancelled by the second wall and stands still while the player pushes. Sliding starts
 	## at almost any contact angle, more slides are allowed per move, and a slightly larger safe
@@ -335,11 +351,18 @@ func _on_target_cleared():
 
 func attack():
 	if busy or dodging or is_dead or _attack_playing:
+		print("[HIT] t=%d attack BLOCKED busy=%s dodging=%s dead=%s playing=%s" % [Time.get_ticks_msec(), str(busy), str(dodging), str(is_dead), str(_attack_playing)])
 		return
-	_measure_attack_clip()
+	## No clip, no attack: the strike is scheduled from the clip's own length, so an absent clip used
+	## to leave the old length in place and land damage with nothing playing.
+	if not _measure_attack_clip():
+		print("[HIT] t=%d attack REFUSED: clip %s is missing" % [Time.get_ticks_msec(), ATTACK_CLIP])
+		return
 	busy = true
 	attack_started.emit()
-	_strike_after(anim_length * SWING_STRIKE_AT)
+	var at := clampf(swing_strike_at, CombatConfig.HIT_WINDOW_START, CombatConfig.HIT_WINDOW_END)
+	print("[HIT] t=%d attack START clip=%s len=%.3f strike_at=%.3f (window %.2f-%.2f)" % [Time.get_ticks_msec(), ATTACK_CLIP, anim_length, anim_length * at, CombatConfig.HIT_WINDOW_START, CombatConfig.HIT_WINDOW_END])
+	_strike_after(anim_length * at)
 	await _play_attack_clip()
 	event_finished.emit()
 	busy = false
@@ -351,17 +374,19 @@ func attack():
 ## animation's own root motion has moved the hand past the target. Both paths hand the same
 ## EquipmentResource to the same enemy, and the enemy's own post-hit lock stops one swing from
 ## counting twice.
-func _strike_after(delay: float) -> void:
+func _strike_after(delay: float, power: int = -1) -> void:
 	await get_tree().create_timer(maxf(delay, 0.01)).timeout
 	if is_dead:
 		return
-	_strike()
+	_strike(power)
 
-func _strike() -> void:
+func _strike(power: int = -1) -> void:
 	var info := EquipmentResource.new()
 	info.object_type = "SLASH"
-	info.power = CombatConfig.SWORD_DAMAGE
-	var forward := global_transform.basis.z
+	info.power = CombatConfig.SWORD_DAMAGE if power < 0 else power
+	## The body faces -Z in Godot, so the swing cone has to point that way: using +Z put the whole
+	## attack reach behind the hero and no swing could ever land on what he was facing.
+	var forward := -global_transform.basis.z
 	forward.y = 0.0
 	if forward.length() < 0.001:
 		return
@@ -377,26 +402,42 @@ func _strike() -> void:
 			continue
 		if forward.dot(to_body / distance) < cos(deg_to_rad(CombatConfig.ATTACK_HALF_ANGLE_DEG)):
 			continue
+		print("[HIT] t=%d source=cone LANDS on %s dist=%.2f dmg=%d" % [Time.get_ticks_msec(), body.name, distance, info.power])
 		body.hit(self, info)
 
 ## The sword's hitbox opens on a fraction of `anim_length` (see equipment_system.gd), so that value
 ## has to be the length of the clip that is about to play. Leaving it at whatever animation started
 ## last is how a swing can open its hitbox after the blade has already gone past.
-func _measure_attack_clip() -> void:
+func _measure_attack_clip() -> bool:
 	var ap := find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if ap == null or not ap.has_animation(ATTACK_CLIP):
-		return
+		return false
 	var clip := ap.get_animation(ATTACK_CLIP)
-	if clip != null:
-		anim_length = maxf(clip.length - 0.05, 0.1)
+	if clip == null:
+		return false
+	anim_length = maxf(clip.length - 0.05, 0.1)
+	return true
 	
 func attack_strong():
-	if busy or dodging:
+	if busy or dodging or is_dead or _attack_playing:
 		return
-	secondary_action = true
-	trigger_event("attack_started")
-	await attack_started
-	secondary_action = false
+	var heavy := "MeleeLib/Heavy1"
+	var ap := find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if ap == null or not ap.has_animation(heavy):
+		print("[HIT] t=%d heavy REFUSED: clip %s missing" % [Time.get_ticks_msec(), heavy])
+		return
+	busy = true
+	attack_started.emit()
+	var clip := ap.get_animation(heavy)
+	anim_length = maxf(clip.length - 0.05, 0.1)
+	var at := clampf(swing_strike_at, CombatConfig.HIT_WINDOW_START, CombatConfig.HIT_WINDOW_END)
+	print("[HIT] t=%d heavy START clip=%s len=%.3f strike_at=%.3f dmg=%d" % [Time.get_ticks_msec(), heavy, anim_length, anim_length * at, CombatConfig.HEAVY_SWORD_DAMAGE])
+	_strike_after(anim_length * at, CombatConfig.HEAVY_SWORD_DAMAGE)
+	_attack_playing = true
+	ap.play(heavy)
+	await ap.animation_finished
+	_attack_playing = false
+	busy = false
 	
 	
 func fall_check():
@@ -627,6 +668,286 @@ func jump():
 		await get_tree().create_timer(.2).timeout # for the windup
 		velocity.y = jump_velocity
 
+## ---------------------------------------------------------------- foot lock (IK)
+## The locomotion clips themselves skate: inside one contact the planted foot's backward speed ramps
+## from 3 to 7 m/s and the two feet differ by ~15 %, so no body speed can hold them. Instead each foot
+## is pinned to the world position it had when it touched down, and a TwoBoneIK3D modifier lets the
+## thigh and shin absorb the difference. When the foot is swinging the IK target simply follows it, so
+## the modifier is a no-op.
+const FOOT_LOCK_ENABLED :bool = true
+const IK_START :bool = true
+const FOOT_CONTACT_BAND :float = 0.045
+## foot-bone height above the capsule origin at which the sole still counts as touching down
+const FOOT_GROUND_BAND :float = 0.235
+## A real stance in these clips lasts 9-11 frames at 60 fps. Locking longer than that makes the leg
+## run out of reach and drag the foot instead of holding it, so the pin is released on the same
+## schedule the clip uses and the foot is free to swing.
+const FOOT_LOCK_MAX_FRAMES :int = 10
+var _skel : Skeleton3D
+var _foot_ik_target : Array[Node3D] = [null, null]
+var _foot_sik : Array[SkeletonIK3D] = [null, null]
+var _foot_tik : Array[TwoBoneIK3D] = [null, null]
+var _ik_linked : bool = false
+var _b_up : Array[int] = [-1, -1]
+var _b_mid : Array[int] = [-1, -1]
+var _foot_lock_pos : Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _foot_locked : Array[bool] = [false, false]
+var _foot_min_y : Array[float] = [999.0, 999.0]
+var _foot_lock_frames : Array[int] = [0, 0]
+var _foot_cooldown : Array[bool] = [false, false]
+var _foot_cool_frames : Array[int] = [0, 0]
+var _dbg_locked : Array[int] = [0, 0]
+var _dbg_lockspd : Array[float] = [0.0, 0.0]
+var _dbg_lockn : Array[int] = [0, 0]
+var _dbg_over : Array[int] = [0, 0]
+var _dbg_reachsum : Array[float] = [0.0, 0.0]
+var _dbg_prev : Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _dbg_speed : Array[float] = [0.0, 0.0]
+var _dbg_n2 : int = 0
+var _dbg_lockh : Array = [[], []]
+var _dbg_err : Array[float] = [0.0, 0.0]
+var _dbg_n : int = 0
+var _b_ft : Array[int] = [-1, -1]
+var _dbg : bool = false
+
+## Bone names of the leg chain, per rig. The shipped knight_manny rig uses the Unreal/Manny names;
+## the dark-fantasy hero is a Sketchfab rig whose bones are numbered (L_leg_02 ...). Without the
+## fallback the foot lock silently found no bones and the planted foot skated.
+const LEG_BONES := [
+	["LeftUpperLeg", "L_leg_02"],
+	["RightUpperLeg", "R_leg_07"],
+	["LeftLowerLeg", "L_knee_03"],
+	["RightLowerLeg", "R_knee_08"],
+	["LeftFoot", "L_anke_04"],
+	["RightFoot", "R_anke_09"],
+]
+
+func _find_leg_bone(sk:Skeleton3D, pair:Array) -> int:
+	for nm in pair:
+		var i := sk.find_bone(String(nm))
+		if i >= 0:
+			return i
+	return -1
+
+func _setup_foot_ik(sk:Skeleton3D) -> void:
+	var up := [LEG_BONES[0], LEG_BONES[1]]
+	var mid := [LEG_BONES[2], LEG_BONES[3]]
+	var ft := [LEG_BONES[4], LEG_BONES[5]]
+	for side in 2:
+		if _find_leg_bone(sk, ft[side]) < 0:
+			continue
+		_b_up[side] = _find_leg_bone(sk, up[side])
+		_b_mid[side] = _find_leg_bone(sk, mid[side])
+		_b_ft[side] = _find_leg_bone(sk, ft[side])
+		var tgt := Node3D.new()
+		tgt.name = "FootIKTarget%d" % side
+		add_child(tgt)
+		_foot_ik_target[side] = tgt
+		var ba := BoneAttachment3D.new()
+		ba.name = "FootProbe%d" % side
+		ba.bone_name = sk.get_bone_name(_b_ft[side])
+		sk.add_child(ba)
+		var ik := SkeletonIK3D.new()
+		ik.name = "FootIK%d" % side
+		sk.add_child(ik)
+		ik.root_bone = sk.get_bone_name(_b_up[side])
+		ik.tip_bone = sk.get_bone_name(_b_ft[side])
+		ik.override_tip_basis = false
+		ik.max_iterations = 24
+		_foot_sik[side] = ik
+
+
+func _foot_world(side:int) -> Vector3:
+	return _skel.global_transform * _skel.get_bone_global_pose(_b_ft[side]).origin
+
+func _update_foot_lock(_delta:float) -> void:
+	if _skel == null or (_b_ft[0] < 0 and _b_ft[1] < 0):
+		return
+	var on_ground := is_on_floor()
+	for side in 2:
+		var fp := _foot_world(side)
+		var contact := on_ground and (fp.y - global_position.y) <= FOOT_GROUND_BAND
+		if not contact:
+			_foot_cooldown[side] = false
+		elif _foot_cooldown[side]:
+			_foot_cool_frames[side] += 1
+			if _foot_cool_frames[side] > 2:
+				_foot_cooldown[side] = false
+				_foot_cool_frames[side] = 0
+		if contact and not _foot_locked[side] and not _foot_cooldown[side]:
+			## Only pin the foot if the leg can actually reach that spot. Locking a spot the leg cannot
+			## hold drags the foot along the ground instead of planting it, which is the skate we are
+			## trying to remove - the right leg hit this about three times as often as the left.
+			if _in_reach(side, fp, 1.0):
+				_foot_locked[side] = true
+				_foot_lock_pos[side] = fp
+				_foot_lock_frames[side] = 0
+				_dbg_lockh[side].append(snappedf(fp.y - global_position.y, 0.001))
+		elif _foot_locked[side]:
+			_foot_lock_frames[side] += 1
+			if _foot_lock_frames[side] > FOOT_LOCK_MAX_FRAMES:
+				_foot_locked[side] = false
+				_foot_cooldown[side] = true
+				_foot_cool_frames[side] = 0
+		if _foot_locked[side]:
+			if _solve_leg(side, _foot_lock_pos[side]):
+				var ba := _skel.get_node_or_null("FootProbe%d" % side) as Node3D
+				if ba != null:
+					_dbg_err[side] += (ba.global_position - _foot_lock_pos[side]).length()
+				_dbg_lockn[side] += 1
+			else:
+				_foot_locked[side] = false
+				_foot_cooldown[side] = true
+				_foot_cool_frames[side] = 0
+				_release_leg(side)
+		else:
+			_release_leg(side)
+
+
+func _release_leg(side:int) -> void:
+	for b in [_b_up[side], _b_mid[side], _b_ft[side]]:
+		if b >= 0:
+			_skel.set_bone_global_pose_override(b, Transform3D(), 0.0, false)
+
+## Two-bone IK written into the OVERRIDE layer. The base pose the animation wrote is only ever READ, so
+## the solver cannot feed back on its own output.
+func _leg_reach(side:int) -> float:
+	var up_t := _skel.get_bone_global_pose(_b_up[side])
+	var mid_t := _skel.get_bone_global_pose(_b_mid[side])
+	var ft_t := _skel.get_bone_global_pose(_b_ft[side])
+	return up_t.origin.distance_to(mid_t.origin) + mid_t.origin.distance_to(ft_t.origin)
+
+func _in_reach(side:int, target_world:Vector3, slack:float) -> bool:
+	var hip := _skel.get_bone_global_pose(_b_up[side]).origin
+	var tgt := _skel.global_transform.affine_inverse() * target_world
+	return hip.distance_to(tgt) <= _leg_reach(side) * slack
+
+func _solve_leg(side:int, target_world:Vector3) -> bool:
+	var up := _b_up[side]
+	var mid := _b_mid[side]
+	var ft := _b_ft[side]
+	var up_t := _skel.get_bone_global_pose(up)
+	var mid_t := _skel.get_bone_global_pose(mid)
+	var ft_t := _skel.get_bone_global_pose(ft)
+	var hip := up_t.origin
+	var knee := mid_t.origin
+	var ankle := ft_t.origin
+	var tgt := _skel.global_transform.affine_inverse() * target_world
+	var l1 := hip.distance_to(knee)
+	var l2 := knee.distance_to(ankle)
+	if l1 < 0.001 or l2 < 0.001:
+		return false
+	var to_t := tgt - hip
+	if to_t.length() < 0.001:
+		return false
+	var reach := l1 + l2
+	var want := to_t.length()
+	## If the target is past the leg's reach the foot has to leave the ground. Stretch the two bones a
+	## little instead (capped at 10 %), which keeps the sole planted and is invisible at this distance.
+	if want > reach:
+		_dbg_over[side] += 1
+	_dbg_reachsum[side] += want / reach
+	var stretch := clampf(want / reach, 1.0, 1.10)
+	var d := clampf(want, 0.05, reach * stretch * 0.999)
+	var dir := to_t.normalized()
+	var cur := (knee - hip).normalized()
+	## A stable bend axis: the thigh's own X axis. Deriving it from cur x dir made the knee solution flip
+	## frame to frame on the mirrored leg, which is why that foot never settled.
+	var axis := up_t.basis.x.normalized()
+	var cos_a := clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0)
+	var a := acos(cos_a)
+	var thigh_dir := dir.rotated(axis, -a if side == 0 else a)
+	var q := Quaternion(up_t.basis.y.normalized(), thigh_dir)
+	var up_basis := Basis(q) * up_t.basis
+	if stretch > 1.0:
+		up_basis = up_basis.scaled(Vector3(1.0, stretch, 1.0))
+	_skel.set_bone_global_pose_override(up, Transform3D(up_basis, hip), 1.0, true)
+	var knee2 := hip + thigh_dir * l1
+	var shin_dir := (tgt - knee2).normalized()
+	var mid_basis_now := Basis(q) * mid_t.basis
+	var q2 := Quaternion(mid_basis_now.y.normalized(), shin_dir)
+	var mid_basis := Basis(q2) * mid_basis_now
+	if stretch > 1.0:
+		mid_basis = mid_basis.scaled(Vector3(1.0, stretch, 1.0))
+	_skel.set_bone_global_pose_override(mid, Transform3D(mid_basis, knee2), 1.0, true)
+	_skel.set_bone_global_pose_override(ft, Transform3D(ft_t.basis, knee2 + shin_dir * l2), 1.0, true)
+	return want <= reach
+
+## AnimationTree has no speed_scale in this Godot build, so the playback rate is set on the clips
+## themselves: the stride and the body speed are scaled by the same factor, which keeps the planted
+## fraction where it was while making the walk a normal 1.6 m/s instead of a 0.9 m/s crawl.
+func _report_lockh() -> void:
+	print("[REACH] L over=", _dbg_over[0], " ratio=", snappedf(_dbg_reachsum[0] / maxf(1.0, float(_dbg_lockn[0])), 0.001), " | R over=", _dbg_over[1], " ratio=", snappedf(_dbg_reachsum[1] / maxf(1.0, float(_dbg_lockn[1])), 0.001))
+	print("[LOCKH] L n=", _dbg_lockn[0], " err=", snappedf(_dbg_err[0] / maxf(1.0, float(_dbg_lockn[0])), 0.001),
+		" | R n=", _dbg_lockn[1], " err=", snappedf(_dbg_err[1] / maxf(1.0, float(_dbg_lockn[1])), 0.001))
+
+var _dbg_cn : int = 0
+
+func _walk_tree(n:AnimationNode, path:String) -> void:
+	if n is AnimationNodeBlendSpace1D or n is AnimationNodeBlendSpace2D:
+		var bp = null
+		if path != "":
+			bp = animation_tree.get("parameters/" + path + "/blend_position")
+		var names := []
+		var cnt := 0
+		if n is AnimationNodeBlendSpace1D:
+			cnt = (n as AnimationNodeBlendSpace1D).get_blend_point_count()
+			for i in cnt:
+				var c: AnimationNode = (n as AnimationNodeBlendSpace1D).get_blend_point_node(i)
+				if c is AnimationNodeAnimation:
+					names.append(String((c as AnimationNodeAnimation).animation).replace("MeleeLib/", ""))
+		else:
+			cnt = (n as AnimationNodeBlendSpace2D).get_blend_point_count()
+			for i in cnt:
+				var c: AnimationNode = (n as AnimationNodeBlendSpace2D).get_blend_point_node(i)
+				if c is AnimationNodeAnimation:
+					names.append(String((c as AnimationNodeAnimation).animation).replace("MeleeLib/", ""))
+		print("[CLIP] space=", path, " blend=", bp, " points=", names)
+	if n is AnimationNodeStateMachine:
+		var pb = animation_tree.get("parameters/" + path + "/playback")
+		var cur: String = "?"
+		if pb != null and pb.has_method("get_current_node"):
+			cur = String(pb.get_current_node())
+		var sm := n as AnimationNodeStateMachine
+		var sts := []
+		for sn in sm.get_node_list():
+			var st: AnimationNode = sm.get_node(sn)
+			var anim := ""
+			if st is AnimationNodeAnimation:
+				anim = String((st as AnimationNodeAnimation).animation).replace("MeleeLib/", "")
+			sts.append(String(sn) + (("=" + anim) if anim != "" else ""))
+		print("[CLIP] SM ", path, " cur=", cur, " states=", sts)
+		for sn in sm.get_node_list():
+			var st2: AnimationNode = sm.get_node(sn)
+			if st2 != null:
+				_walk_tree(st2, path + "/" + String(sn))
+	if n is AnimationNodeBlendTree:
+		var kids := (n as AnimationNodeBlendTree).get_node_list()
+
+		for nm in kids:
+			var child: AnimationNode = (n as AnimationNodeBlendTree).get_node(nm)
+			if child != null:
+
+				_walk_tree(child, String(nm) if path == "" else path + "/" + String(nm))
+
+func _report_clip() -> void:
+	var tr = animation_tree
+	if tr == null:
+		print("[CLIP] no tree"); return
+	var root = tr.get("tree_root")
+	_walk_tree(root, "")
+
+func _process(_delta:float) -> void:
+	if FOOT_LOCK_ENABLED:
+		_update_foot_lock(_delta)
+	_dbg_cn += 1
+	if _dbg_cn == 200 or _dbg_cn == 520:
+		print("[CLIP] frame=", _dbg_cn, " vel=", snappedf(velocity.length(), 0.01), " input=", Input.is_action_pressed("move_up"))
+		_report_clip()
+		if false:
+			print("[LOCK] n=", _dbg_n, " cntL=", _dbg_lockn[0], " avgL=", snappedf(_dbg_lockspd[0] / float(_dbg_lockn[0]), 0.01),
+				" avgR=", snappedf(_dbg_lockspd[1] / maxf(1.0, float(_dbg_lockn[1])), 0.01))
+
 func set_root_move(delta):
 	input_dir = Input.get_vector("move_left","move_right","move_up","move_down")
 	#set_quaternion(get_quaternion() * animation_tree.get_root_motion_rotation())
@@ -636,6 +957,20 @@ func set_root_move(delta):
 	else:
 		rate = .1
 	var new_velocity = get_quaternion() * animation_tree.get_root_motion_position() / delta
+	if demo_speed > 0.0:
+		## A fixed ground speed and heading for capture runs: the clip is played in place, so the
+		## body has to travel at the clip's own stride speed for the planted foot to stay put.
+		var dd := demo_dir if demo_dir.length() > 0.01 else calc_direction()
+		new_velocity = dd.normalized() * demo_speed
+	elif new_velocity.length() < 0.5:
+		new_velocity = calc_direction() * (SPRINT_CLIP_SPEED if sprinting else LOCOMOTION_CLIP_SPEED)
+	## The clips' root track travels further than their own stride: measured on root-HeavyWalking and
+	## root-HeavyRunning, the planted foot drifts 15-23 cm per contact while the body advances 0.86-0.98 m.
+	## Scaling the root motion down by the measured ratio makes the foot stay put on the ground.
+	new_velocity *= LOCOMOTION_STRIDE_SCALE
+	if demo_speed > 0.0:
+		var dd2 := demo_dir if demo_dir.length() > 0.01 else calc_direction()
+		new_velocity = dd2.normalized() * demo_speed
 
 	if is_on_floor():
 		velocity.x = move_toward(velocity.x, new_velocity.x, rate)
@@ -681,7 +1016,9 @@ func calc_direction() -> Vector3 :
 ## AnimationPlayer: the clip runs once, then playback returns to the idle clip.
 const ATTACK_CLIP := "MeleeLib/SlashL1"
 ## Where in the swing the blade is in front of the hero, as a fraction of the clip.
-const SWING_STRIKE_AT := 0.45
+## The strike time is derived from the configured hit window, never from a duplicated number:
+## CombatConfig.HIT_WINDOW_START/END are the single source of truth for when a swing may hurt.
+var swing_strike_at : float = (CombatConfig.HIT_WINDOW_START + CombatConfig.HIT_WINDOW_END) * 0.5
 var _attack_playing := false
 
 func _play_attack_clip() -> void:

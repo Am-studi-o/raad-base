@@ -112,6 +112,7 @@ func _on_activated():
 func _on_body_entered(_hit_body):
 	if _hit_body.is_in_group(target_group):
 		if _hit_body.has_method("hit"):
+			print("[HIT] t=%d source=sword_area on %s" % [Time.get_ticks_msec(), _hit_body.name])
 			hit_target.emit()
 			_hit_body.hit(player_node,current_equipment.equipment_info)
 			

@@ -99,6 +99,7 @@ func _power_of(_by_what) -> int:
 
 ## Direct damage entry point, for anything that already knows the number (no attack resource).
 func take_damage(amount: int) -> void:
+	print("[HIT] t=%d damage APPLIED %d to %s hp=%d->%d" % [Time.get_ticks_msec(), amount, owner.name if owner != null else "?", current_health, maxi(0, current_health - amount)])
 	if _dead or amount <= 0:
 		return
 	current_health = maxi(current_health - amount, 0)

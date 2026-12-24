@@ -1458,7 +1458,8 @@ func _bench() -> void:
 ## What the frame actually costs: the target is a Mali-G57, so the number that matters is draw
 ## calls, not node count.
 func _perf_probe() -> void:
-	for i in 6:
+	## Let the level's own opening flash / exposure settle: capturing straight away caught it.
+	for i in 48:
 		await get_tree().process_frame
 	var draws := Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
 	var prims := Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
@@ -1517,7 +1518,11 @@ func _arg(flag: String) -> String:
 
 
 func _shot_mode() -> void:
-	if _arg("--hero") == "" and _arg("--street") == "" and _arg("--torch") == "" and _arg("--roof") == "" and _arg("--guard") == "" and _arg("--play") == "" and _arg("--gate") == "" and _arg("--arcade") == "" and _arg("--anim") == "" and _arg("--villager") == "" and _arg("--shield") == "":
+	if _arg("--hero") == "" and _arg("--street") == "" and _arg("--torch") == "" and _arg("--roof") == "" and _arg("--guard") == "" and _arg("--play") == "" and _arg("--gate") == "" and _arg("--arcade") == "" and _arg("--anim") == "" and _arg("--villager") == "" and _arg("--shield") == "" and _arg("--demo") == "":
+		return
+	if _arg("--demo") != "":
+		await _demo_capture()
+		get_tree().quit(0)
 		return
 	## The frame the player actually opens: the game's own camera, untouched, after the level has
 	## settled. The only way to judge "is there an enemy in the first frame" without a browser.
@@ -1615,7 +1620,7 @@ func _shot_mode() -> void:
 	var base := player.global_position
 	var cam := Camera3D.new()
 	cam.name = "ShotCamera"
-	cam.fov = 58.0
+	cam.fov = 64.0
 	cam.far = 600.0
 	add_child(cam)
 	if _arg("--guard") != "":
@@ -1973,3 +1978,64 @@ func _keep_sky_backdrop() -> void:
 		return
 	_sky_backdrop.global_transform = c.global_transform.translated_local(Vector3(0.0, 0.0, -120.0))
 
+
+
+## Capture run for the hero: the real level, the game's own camera, the real animation, and the body
+## travelling at the clip's own ground speed so the planted foot stays put. Writes numbered frames;
+## ffmpeg turns them into the review video. Args: speed,clip,seconds,prefix
+func _demo_capture() -> void:
+	var spec: PackedStringArray = _arg("--demo").split(",")
+	var spd := float(spec[0])
+	var clip := String(spec[1]) if spec.size() > 1 else "walk"
+	var secs := float(spec[2]) if spec.size() > 2 else 2.0
+	var prefix := String(spec[3]) if spec.size() > 3 else "/downloads/mx/d"
+	var fps := 30.0
+	player.set("demo_speed", spd)
+	var hb := player.get_node_or_null("HeroBind")
+	if hb != null:
+		hb.set("_hero_clip", clip)
+		hb.set("_hero_at", -1.0)
+	var tc := get_tree().root.find_child("TouchControls", true, false)
+	if tc != null:
+		(tc as CanvasItem).visible = false
+	## Let the level's own opening flash / exposure settle: capturing straight away caught it.
+	for i in 48:
+		await get_tree().process_frame
+	var dir := Vector3(1.0, 0.0, 0.0)
+	if spec.size() > 4:
+		var dp: PackedStringArray = String(spec[4]).split(":")
+		if dp.size() == 3:
+			dir = Vector3(float(dp[0]), 0.0, float(dp[2])).normalized()
+	player.set("demo_dir", dir)
+	player.rotation.y = atan2(-dir.x, -dir.z)
+	## A camera of our own: the game's follow cam keeps overriding any position we set on it.
+	var cam := Camera3D.new()
+	cam.name = "DemoCam"
+	cam.fov = 64.0
+	add_child(cam)
+	cam.current = true
+	var side := dir.cross(Vector3.UP).normalized()
+	var cam_off := -side * 3.8 + dir * -2.9 + Vector3.UP * 2.15
+	if spec.size() > 5:
+		var cp: PackedStringArray = String(spec[5]).split(":")
+		if cp.size() == 3:
+			cam_off = Vector3(float(cp[0]), float(cp[1]), float(cp[2]))
+	var aim_off := Vector3.UP * 1.18
+	var p0 := player.global_position
+	cam.global_position = p0 + cam_off
+	cam.look_at(p0 + aim_off, Vector3.UP)
+	var fixed_basis := cam.global_transform.basis
+	var total := int(round(secs * fps))
+	var shot := 0
+	while shot < total:
+		await get_tree().process_frame
+		cam.global_transform = Transform3D(fixed_basis, player.global_position + cam_off)
+		var img := get_viewport().get_texture().get_image()
+		img.save_png("%s_%04d.png" % [prefix, shot])
+		if shot % 15 == 0:
+			var vc := get_viewport().get_camera_3d()
+			print("[DEMO] f=", shot, " active=", vc.name if vc != null else "none", " pos=", vc.global_position if vc != null else Vector3.ZERO, " player=", player.global_position, " herobox=", (hb.call("_hero_box", player.get_node("knight_manny")) if hb != null else AABB()))
+		shot += 1
+	player.set("demo_speed", 0.0)
+	player.set("demo_dir", Vector3.ZERO)
+	print("[DEMO] clip=", clip, " speed=", spd, " frames=", shot, " fps=", fps, " player=", player.global_position)

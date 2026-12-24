@@ -7,3 +7,7 @@ build/
 # be committed by accident.
 assets/characters/knight_manny_rig_*.jpg
 assets/characters/knight_manny_rig_*.jpg.import
+assets/enemies/troll/troll.glb
+assets/enemies/troll/*.png
+assets/enemies/troll/*.import
+assets/enemies/troll/troll.glb

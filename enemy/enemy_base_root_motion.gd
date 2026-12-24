@@ -21,6 +21,9 @@ extends CharacterBody3D
 
 @export var target_sensor : Area3D
 @export var health_system : HealthSystem
+## Per-creature stats resource. Health is read from here, never hard-coded: the small troll is the
+## 100 hp one, the stronger enemy on the path is the 200 hp one. Bosses are tuned later.
+@export var stats : EnemyStats
 ## Kept so the level can keep pointing an enemy at a node; the fight itself is driven by distance.
 @export var default_target : Node3D
 ## Kept for compatibility with the template's scene; the death path below does not use the
@@ -105,6 +108,16 @@ func _ready() -> void:
 			target_sensor.target_spotted.connect(_on_target_spotted)
 
 	if health_system:
+		## Health comes from the creature's own stats resource when one is set, so a 100 hp small
+		## troll and a 200 hp path enemy differ without code changes.
+		if stats != null:
+			health_system.total_health = stats.max_health
+			health_system.current_health = stats.max_health
+			detect_range = stats.detect_range
+			speed = stats.move_speed
+			combat_range = stats.attack_range
+			attack_cooldown = stats.attack_cooldown
+			print("[ENEMY] ", name, " stats=", stats.display_name, " hp=", stats.max_health)
 		health_system.died.connect(death)
 
 	_spawn_position = global_position
@@ -236,8 +249,11 @@ func _measure_attack_clip() -> float:
 
 ## Called by the hero's equipment system when the sword's hitbox touches this body.
 func hit(_by_who, _by_what) -> void:
+	var _lock_left: float = _hurt_lock_until - _now()
 	if current_state == state.DEAD or _now() < _hurt_lock_until:
+		print("[HIT] hit() on %s BLOCKED lock_left=%.3fs dead=%s" % [name, _lock_left, str(current_state == state.DEAD)])
 		return
+	print("[HIT] hit() on %s ACCEPTED lock_left=%.3fs" % [name, _lock_left])
 
 	damage_taken.emit(_by_what)
 	_flash()
