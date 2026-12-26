@@ -1,0 +1,139 @@
+name: android
+
+# Builds an installable APK from the same tree the web build uses, and publishes it as a release
+# asset so it can be downloaded without a GitHub login (that is how the user receives builds).
+#
+# Debug-signed on purpose: the keystore is generated inside the run, so no secret has to live in the
+# repo or in a secret store. That makes the APK installable by sideloading; it is not a Play Store
+# upload key, and each build's signature differs, so installing a newer build over an older one needs
+# an uninstall first.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.8-stable
+  TEMPLATE_VERSION: 4.8.stable
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot engine and export templates
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-${{ env.TEMPLATE_VERSION }}-v1
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Godot ${{ env.GODOT_VERSION }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/godot
+          if [ ! -x ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 ]; then
+            curl -sSL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+            unzip -q -o /tmp/godot.zip -d ~/godot
+            chmod +x ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64
+          fi
+          mkdir -p ~/.local/share/godot/export_templates/${TEMPLATE_VERSION}
+          if [ ! -f ~/.local/share/godot/export_templates/${TEMPLATE_VERSION}/android_debug.apk ]; then
+            curl -sSL -o /tmp/templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+            unzip -q -o /tmp/templates.tpz -d /tmp/tpl
+            cp -a /tmp/tpl/templates/. ~/.local/share/godot/export_templates/${TEMPLATE_VERSION}/
+          fi
+          ls ~/.local/share/godot/export_templates/${TEMPLATE_VERSION}/ | grep -i android
+          ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --version
+
+      - name: Android signing key for this run
+        run: |
+          set -euo pipefail
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
+            -keystore "$GITHUB_WORKSPACE/debug.keystore" -storepass android -dname "CN=Android Debug,O=Android,C=US" \
+            -validity 9999 -deststoretype pkcs12
+          ls -l "$GITHUB_WORKSPACE/debug.keystore"
+
+      - name: Point Godot at the Android SDK and that key
+        run: |
+          set -euo pipefail
+          ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --headless --editor --quit >/dev/null 2>&1 || true
+          SETTINGS=$(ls ~/.config/godot/editor_settings-*.tres | head -1)
+          echo "settings file: $SETTINGS"
+          python3 - "$SETTINGS" <<'PY'
+          import sys
+          path = sys.argv[1]
+          text = open(path).read()
+          want = {
+              "export/android/android_sdk_path": '"/usr/local/lib/android/sdk"',
+              "export/android/java_sdk_path": '"/opt/hostedtoolcache/Java_Temurin-Hotspot_jdk"',
+              "export/android/debug_keystore": '"$GITHUB_WORKSPACE/debug.keystore"',
+              "export/android/debug_keystore_user": '"androiddebugkey"',
+              "export/android/debug_keystore_pass": '"android"',
+          }
+          import os
+          want["export/android/debug_keystore"] = '"%s/debug.keystore"' % os.environ["GITHUB_WORKSPACE"]
+          lines = []
+          for k, v in want.items():
+              if k + "=" in text or k + " =" in text:
+                  continue
+              lines.append("%s = %s" % (k, v))
+          if lines:
+              text = text.replace("[resource]", "[resource]\n" + "\n".join(lines), 1)
+          open(path, "w").write(text)
+          PY
+          grep -E "android_sdk_path|debug_keystore" "$SETTINGS" || true
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls /usr/local/lib/android/sdk 2>/dev/null | head -5 || true
+
+      - name: Import assets
+        run: |
+          set -euo pipefail
+          ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --import 2>&1 | tail -3
+
+      - name: Export the APK
+        run: |
+          set -euo pipefail
+          mkdir -p build/android
+          ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --export-debug "Android" build/android/raad.apk 2>&1 | tail -20
+          ls -l build/android
+          test -f build/android/raad.apk
+          echo "[RAAD-APK] bytes=$(stat -c%s build/android/raad.apk) mb=$(( $(stat -c%s build/android/raad.apk) / 1048576 ))"
+          echo "### apk" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "bytes=$(stat -c%s build/android/raad.apk)" >> "$GITHUB_STEP_SUMMARY"
+          echo "sha=$(sha256sum build/android/raad.apk | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raad-apk
+          path: build/android/raad.apk
+
+      - name: Publish it as a release asset
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cp build/android/raad.apk "raad-${GITHUB_SHA::7}.apk"
+          gh release delete apk-latest --yes --cleanup-tag || true
+          gh release create apk-latest "raad-${GITHUB_SHA::7}.apk" \
+            --title "Raad APK ${GITHUB_SHA::7}" \
+            --notes "Debug-signed build of ${GITHUB_SHA}. Install it by opening the .apk on the phone; if an older Raad build is installed, uninstall it first (the signature changes each build)."
