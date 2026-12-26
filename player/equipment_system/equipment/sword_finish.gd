@@ -5,8 +5,12 @@ extends Node3D
 ## reach pure white without a direct light on it, and the edges stop dithering because the
 ## material never uses alpha.
 
-const ALBEDO := Color(0.55, 0.57, 0.62, 1.0)
-const ROUGHNESS := 0.6
+## Steel grey, not white: at 0.55-0.62 the blade sat brighter than the night sky around it and read
+## as a glowing needle. A mid steel keeps it clearly metal while staying darker than the light behind
+## it. Metallic stays at zero on purpose: the sword is used in a night level with little to reflect,
+## and a metallic surface here flipped between black and blown-out white depending on the angle.
+const ALBEDO := Color(0.30, 0.32, 0.36, 1.0)
+const ROUGHNESS := 0.45
 
 func _ready() -> void:
 	for node in find_children("*", "MeshInstance3D", true, false):

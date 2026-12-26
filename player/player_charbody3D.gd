@@ -88,6 +88,18 @@ signal block_started
 
 ## The HealthSystem node that will take in information about damage and healing received.
 @export var health_system : HealthSystem
+
+## Stamina, because the HUD has a bar for it and a bar that never moves is a lie. Dodging and
+## swinging both spend it; it comes back on its own a moment after the last spend, and never while
+## the player is mid-dodge.
+signal stamina_changed(current: float, maximum: float)
+@export var stamina_max : float = 100.0
+@export var stamina_regen_per_second : float = 24.0
+@export var stamina_regen_delay : float = 1.0
+@export var stamina_cost_attack : float = 18.0
+@export var stamina_cost_dodge : float = 26.0
+var stamina : float = 100.0
+var _stamina_hold : float = 0.0
 @onready var hurt_cool_down = Timer.new() # while running, player can't be hurt
 signal hurt_started # to start the animation
 signal damage_taken(by_what:EquipmentObject) # to indicate the damage value
@@ -126,7 +138,13 @@ const LOCOMOTION_CLIP_SPEED :float = 2.1
 ## clip stride - measured, both feet stay locked above 40 % up to about 2.3 m/s.
 const SPRINT_CLIP_SPEED :float = 3.0
 const LOCOMOTION_CLIP_RATE :float = 1.7
+## The imported walk swings both arms out in front and lifts the pauldrons, which reads as dancing
+## rather than as walking. AnimArmFix damps the arm tracks on the clips themselves.
+const AnimArmFix := preload("res://player/anim_arm_fix.gd")
 @export var default_speed = 4.0
+## Set by the capture harness (--demo=speed,clip,seconds,prefix,dir); 0 disables it.
+var demo_speed :float = 0.0
+var demo_dir :Vector3 = Vector3.ZERO
 @onready var speed = default_speed
 
 
@@ -154,6 +172,21 @@ signal changed_state(new_state: state)
 
 func _ready():
 	process_priority = 100
+	## Arm correction for the locomotion clips: the authored walk holds the arms out in front and
+	## lifts the pauldrons, which reads as dancing. Applied once, on the clips themselves, so every
+	## state that plays them gets the corrected curves.
+	var _ap_fix := get_node_or_null("knight_manny/AnimationPlayer") as AnimationPlayer
+	if _ap_fix != null:
+		## Every forward locomotion clip, not just walk and run: the comparison video shows all seven,
+		## and an uncorrected one next to a corrected one would not be a fair comparison.
+		var _fixed := AnimArmFix.apply(_ap_fix, ["walk", "run", "sprint", "MeleeLib/HeavyWalking",
+			"MeleeLib/LightWalking", "MeleeLib/HeavyRunning", "MeleeLib/LightRunning"])
+		print("[ARMFIX] arm tracks corrected=", _fixed, " on walk and run")
+		## The shoulder plates ride the clavicle bones; in the attack that bone turns 60 degrees and
+		## the plate swings clear of the arm. Keeping 35 % of the clavicle swing keeps the plate on
+		## the shoulder through the swing.
+		var _sh := AnimArmFix.damp_shoulders(_ap_fix, ["attack_combo", "attack_slash", "attack_overhead", "attack_thrust", "attack_heavy", "attack_combo_2"], 0.35)
+		print("[ARMFIX] clavicle swing damped on ", _sh, " shoulder tracks in the attack clips")
 
 	## Corners: the movement here is root motion, so a body pressed into an inner corner has its
 	## slide cancelled by the second wall and stands still while the player pushes. Sliding starts
@@ -316,7 +349,12 @@ func apply_gravity(_delta):
 func rotate_player():
 	if busy:
 		return
-	var rate = .15
+	## Turn response. This slerp factor, not RaadSpec.TURN_RATE (which is declared and never read),
+	## is the whole of the player's turn feel: it is the fraction of the way to the camera's yaw the
+	## body covers each frame, so at 60 fps .15 needs about 14 frames to settle. The art direction
+	## asked for the turn to come up by a third (their words: TURN_RATE 12 -> 16), and a third
+	## faster here is .20. Strafing keeps its own .4 further down.
+	var rate = .20
 	
 	var target_rotation
 	var current_rotation = global_transform.basis.get_rotation_quaternion()
@@ -346,13 +384,45 @@ func set_strafe_targeting():
 func _on_target_cleared():
 	strafing = false
 
+## True when the player could pay and did. A refused spend is the only thing that stops an action
+## for stamina reasons - everything else about the move is unchanged.
+func spend_stamina(amount: float) -> bool:
+	if stamina < amount:
+		print("[STAM] refused: need %.0f have %.0f" % [amount, stamina])
+		return false
+	stamina = maxf(0.0, stamina - amount)
+	_stamina_hold = stamina_regen_delay
+	if OS.get_environment("RAAD_STAMLOG") != "":
+		print("[STAM] spent %.0f -> %.0f" % [amount, stamina])
+	stamina_changed.emit(stamina, stamina_max)
+	return true
+
+
+func _regen_stamina(delta: float) -> void:
+	if _stamina_hold > 0.0:
+		_stamina_hold = maxf(0.0, _stamina_hold - delta)
+		return
+	if stamina < stamina_max:
+		stamina = minf(stamina_max, stamina + stamina_regen_per_second * delta)
+		stamina_changed.emit(stamina, stamina_max)
+
+
 func attack():
 	if busy or dodging or is_dead or _attack_playing:
+		print("[HIT] t=%d attack BLOCKED busy=%s dodging=%s dead=%s playing=%s" % [Time.get_ticks_msec(), str(busy), str(dodging), str(is_dead), str(_attack_playing)])
 		return
-	_measure_attack_clip()
+	## No clip, no attack: the strike is scheduled from the clip's own length, so an absent clip used
+	## to leave the old length in place and land damage with nothing playing.
+	if not _measure_attack_clip():
+		print("[HIT] t=%d attack REFUSED: clip %s is missing" % [Time.get_ticks_msec(), ATTACK_CLIP])
+		return
+	if not spend_stamina(stamina_cost_attack):
+		return
 	busy = true
 	attack_started.emit()
-	_strike_after(anim_length * SWING_STRIKE_AT)
+	var at := clampf(swing_strike_at, CombatConfig.HIT_WINDOW_START, CombatConfig.HIT_WINDOW_END)
+	print("[HIT] t=%d attack START clip=%s len=%.3f strike_at=%.3f (window %.2f-%.2f)" % [Time.get_ticks_msec(), ATTACK_CLIP, anim_length, anim_length * at, CombatConfig.HIT_WINDOW_START, CombatConfig.HIT_WINDOW_END])
+	_strike_after(anim_length * at)
 	await _play_attack_clip()
 	event_finished.emit()
 	busy = false
@@ -364,17 +434,19 @@ func attack():
 ## animation's own root motion has moved the hand past the target. Both paths hand the same
 ## EquipmentResource to the same enemy, and the enemy's own post-hit lock stops one swing from
 ## counting twice.
-func _strike_after(delay: float) -> void:
+func _strike_after(delay: float, power: int = -1) -> void:
 	await get_tree().create_timer(maxf(delay, 0.01)).timeout
 	if is_dead:
 		return
-	_strike()
+	_strike(power)
 
-func _strike() -> void:
+func _strike(power: int = -1) -> void:
 	var info := EquipmentResource.new()
 	info.object_type = "SLASH"
-	info.power = CombatConfig.SWORD_DAMAGE
-	var forward := global_transform.basis.z
+	info.power = CombatConfig.SWORD_DAMAGE if power < 0 else power
+	## The body faces -Z in Godot, so the swing cone has to point that way: using +Z put the whole
+	## attack reach behind the hero and no swing could ever land on what he was facing.
+	var forward := -global_transform.basis.z
 	forward.y = 0.0
 	if forward.length() < 0.001:
 		return
@@ -390,26 +462,42 @@ func _strike() -> void:
 			continue
 		if forward.dot(to_body / distance) < cos(deg_to_rad(CombatConfig.ATTACK_HALF_ANGLE_DEG)):
 			continue
+		print("[HIT] t=%d source=cone LANDS on %s dist=%.2f dmg=%d" % [Time.get_ticks_msec(), body.name, distance, info.power])
 		body.hit(self, info)
 
 ## The sword's hitbox opens on a fraction of `anim_length` (see equipment_system.gd), so that value
 ## has to be the length of the clip that is about to play. Leaving it at whatever animation started
 ## last is how a swing can open its hitbox after the blade has already gone past.
-func _measure_attack_clip() -> void:
+func _measure_attack_clip() -> bool:
 	var ap := find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if ap == null or not ap.has_animation(ATTACK_CLIP):
-		return
+		return false
 	var clip := ap.get_animation(ATTACK_CLIP)
-	if clip != null:
-		anim_length = maxf(clip.length - 0.05, 0.1)
+	if clip == null:
+		return false
+	anim_length = maxf(clip.length - 0.05, 0.1)
+	return true
 	
 func attack_strong():
-	if busy or dodging:
+	if busy or dodging or is_dead or _attack_playing:
 		return
-	secondary_action = true
-	trigger_event("attack_started")
-	await attack_started
-	secondary_action = false
+	var heavy := "MeleeLib/Heavy1"
+	var ap := find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if ap == null or not ap.has_animation(heavy):
+		print("[HIT] t=%d heavy REFUSED: clip %s missing" % [Time.get_ticks_msec(), heavy])
+		return
+	busy = true
+	attack_started.emit()
+	var clip := ap.get_animation(heavy)
+	anim_length = maxf(clip.length - 0.05, 0.1)
+	var at := clampf(swing_strike_at, CombatConfig.HIT_WINDOW_START, CombatConfig.HIT_WINDOW_END)
+	print("[HIT] t=%d heavy START clip=%s len=%.3f strike_at=%.3f dmg=%d" % [Time.get_ticks_msec(), heavy, anim_length, anim_length * at, CombatConfig.HEAVY_SWORD_DAMAGE])
+	_strike_after(anim_length * at, CombatConfig.HEAVY_SWORD_DAMAGE)
+	_attack_playing = true
+	ap.play(heavy)
+	await ap.animation_finished
+	_attack_playing = false
+	busy = false
 	
 	
 func fall_check():
@@ -440,6 +528,8 @@ func end_sprint():
 	
 func dodge(): 
 	if dodging:
+		return
+	if not spend_stamina(stamina_cost_dodge):
 		return
 		
 	var strafe_status = strafing
@@ -484,10 +574,17 @@ func weapon_change():
 	weapon_change_ended.emit(weapon_type)
 	slowed = false
 	
+## The equipment system emits this signal with a null object when a slot is emptied, and reading
+## `equipment_info` off that null threw "Invalid access to property or key 'equipment_info' on a base
+## object of type 'Nil'" on every level load. An empty slot keeps the last known type instead.
 func _on_weapon_equipment_changed(_new_weapon:EquipmentObject):
+	if _new_weapon == null or _new_weapon.equipment_info == null:
+		return
 	weapon_type = _new_weapon.equipment_info.object_type
 
 func _on_gadget_equipment_changed(_new_gadget:EquipmentObject):
+	if _new_gadget == null or _new_gadget.equipment_info == null:
+		return
 	gadget_type = _new_gadget.equipment_info.object_type
 
 func _on_inventory_item_used(_item):
@@ -682,29 +779,48 @@ var _dbg_n : int = 0
 var _b_ft : Array[int] = [-1, -1]
 var _dbg : bool = false
 
+## Bone names of the leg chain, per rig. The shipped knight_manny rig uses the Unreal/Manny names;
+## the dark-fantasy hero is a Sketchfab rig whose bones are numbered (L_leg_02 ...). Without the
+## fallback the foot lock silently found no bones and the planted foot skated.
+const LEG_BONES := [
+	["LeftUpperLeg", "L_leg_02"],
+	["RightUpperLeg", "R_leg_07"],
+	["LeftLowerLeg", "L_knee_03"],
+	["RightLowerLeg", "R_knee_08"],
+	["LeftFoot", "L_anke_04"],
+	["RightFoot", "R_anke_09"],
+]
+
+func _find_leg_bone(sk:Skeleton3D, pair:Array) -> int:
+	for nm in pair:
+		var i := sk.find_bone(String(nm))
+		if i >= 0:
+			return i
+	return -1
+
 func _setup_foot_ik(sk:Skeleton3D) -> void:
-	var up := ["LeftUpperLeg", "RightUpperLeg"]
-	var mid := ["LeftLowerLeg", "RightLowerLeg"]
-	var ft := ["LeftFoot", "RightFoot"]
+	var up := [LEG_BONES[0], LEG_BONES[1]]
+	var mid := [LEG_BONES[2], LEG_BONES[3]]
+	var ft := [LEG_BONES[4], LEG_BONES[5]]
 	for side in 2:
-		if sk.find_bone(ft[side]) < 0:
+		if _find_leg_bone(sk, ft[side]) < 0:
 			continue
-		_b_up[side] = sk.find_bone(up[side])
-		_b_mid[side] = sk.find_bone(mid[side])
-		_b_ft[side] = sk.find_bone(ft[side])
+		_b_up[side] = _find_leg_bone(sk, up[side])
+		_b_mid[side] = _find_leg_bone(sk, mid[side])
+		_b_ft[side] = _find_leg_bone(sk, ft[side])
 		var tgt := Node3D.new()
 		tgt.name = "FootIKTarget%d" % side
 		add_child(tgt)
 		_foot_ik_target[side] = tgt
 		var ba := BoneAttachment3D.new()
 		ba.name = "FootProbe%d" % side
-		ba.bone_name = ft[side]
+		ba.bone_name = sk.get_bone_name(_b_ft[side])
 		sk.add_child(ba)
 		var ik := SkeletonIK3D.new()
 		ik.name = "FootIK%d" % side
 		sk.add_child(ik)
-		ik.root_bone = up[side]
-		ik.tip_bone = ft[side]
+		ik.root_bone = sk.get_bone_name(_b_up[side])
+		ik.tip_bone = sk.get_bone_name(_b_ft[side])
 		ik.override_tip_basis = false
 		ik.max_iterations = 24
 		_foot_sik[side] = ik
@@ -714,7 +830,7 @@ func _foot_world(side:int) -> Vector3:
 	return _skel.global_transform * _skel.get_bone_global_pose(_b_ft[side]).origin
 
 func _update_foot_lock(_delta:float) -> void:
-	if _skel == null or _b_ft[0] < 0:
+	if _skel == null or (_b_ft[0] < 0 and _b_ft[1] < 0):
 		return
 	var on_ground := is_on_floor()
 	for side in 2:
@@ -736,7 +852,6 @@ func _update_foot_lock(_delta:float) -> void:
 				_foot_lock_pos[side] = fp
 				_foot_lock_frames[side] = 0
 				_dbg_lockh[side].append(snappedf(fp.y - global_position.y, 0.001))
-			_dbg_lockh[side].append(snappedf(fp.y - global_position.y, 0.001))
 		elif _foot_locked[side]:
 			_foot_lock_frames[side] += 1
 			if _foot_lock_frames[side] > FOOT_LOCK_MAX_FRAMES:
@@ -892,6 +1007,7 @@ func _report_clip() -> void:
 	_walk_tree(root, "")
 
 func _process(_delta:float) -> void:
+	_regen_stamina(_delta)
 	if FOOT_LOCK_ENABLED:
 		_update_foot_lock(_delta)
 	_dbg_cn += 1
@@ -911,12 +1027,20 @@ func set_root_move(delta):
 	else:
 		rate = .1
 	var new_velocity = get_quaternion() * animation_tree.get_root_motion_position() / delta
-	if new_velocity.length() < 0.5:
+	if demo_speed > 0.0:
+		## A fixed ground speed and heading for capture runs: the clip is played in place, so the
+		## body has to travel at the clip's own stride speed for the planted foot to stay put.
+		var dd := demo_dir if demo_dir.length() > 0.01 else calc_direction()
+		new_velocity = dd.normalized() * demo_speed
+	elif new_velocity.length() < 0.5:
 		new_velocity = calc_direction() * (SPRINT_CLIP_SPEED if sprinting else LOCOMOTION_CLIP_SPEED)
 	## The clips' root track travels further than their own stride: measured on root-HeavyWalking and
 	## root-HeavyRunning, the planted foot drifts 15-23 cm per contact while the body advances 0.86-0.98 m.
 	## Scaling the root motion down by the measured ratio makes the foot stay put on the ground.
 	new_velocity *= LOCOMOTION_STRIDE_SCALE
+	if demo_speed > 0.0:
+		var dd2 := demo_dir if demo_dir.length() > 0.01 else calc_direction()
+		new_velocity = dd2.normalized() * demo_speed
 
 	if is_on_floor():
 		velocity.x = move_toward(velocity.x, new_velocity.x, rate)
@@ -962,7 +1086,9 @@ func calc_direction() -> Vector3 :
 ## AnimationPlayer: the clip runs once, then playback returns to the idle clip.
 const ATTACK_CLIP := "MeleeLib/SlashL1"
 ## Where in the swing the blade is in front of the hero, as a fraction of the clip.
-const SWING_STRIKE_AT := 0.45
+## The strike time is derived from the configured hit window, never from a duplicated number:
+## CombatConfig.HIT_WINDOW_START/END are the single source of truth for when a swing may hurt.
+var swing_strike_at : float = (CombatConfig.HIT_WINDOW_START + CombatConfig.HIT_WINDOW_END) * 0.5
 var _attack_playing := false
 
 func _play_attack_clip() -> void:

@@ -13,43 +13,39 @@ const LOOK_SENS := 0.0045
 ## on, then multiplied by _ui_scale(). What the design says is what ships.
 const DESIGN_W := 390.0
 ## Distance from the bottom edge to the top of the highest button, in design units.
-const CLUSTER_HEIGHT := 446.0
+## The user's own layout, in design units on the 390x844 phone it was specified on.
+const DESIGN := Vector2(390.0, 844.0)
 
-const STICK_INSET := 88.0
-const STICK_LIFT := 140.0
+const STICK_CENTRE := Vector2(88.0, 704.0)
 const STICK_RADIUS := 52.0
 const KNOB_RADIUS := 21.0
 
-## Radius per button. Five keep a real disc; interact and lock-on are compact on purpose.
-const BTN_R := {
-	"attack": 36.5, "jump": 26.5, "guard": 26.5, "lockon": 24.5, "dodge": 24.5,
-	"interact": 22.0, "item": 19.5,
-}
-## Offset of each button centre from the bottom-right corner of the viewport. Two aligned
-## columns (attack/jump/potion in the right one, dodge/guard in the left) plus the two compact
-## buttons hugging the edge above them: an arc, not a stack down the whole side of the screen.
+## The four the user placed himself: the sword under the right thumb, the potion above it, parry
+## and dodge to its left. Radii are his numbers, not a scale of them.
 const BTN_AT := {
-	"attack": Vector2(-52.0, -132.0),
-	"dodge": Vector2(-128.0, -88.0),
-	"guard": Vector2(-128.0, -176.0),
-	"jump": Vector2(-52.0, -222.0),
-	"item": Vector2(-52.0, -292.0),
-	"lockon": Vector2(-52.0, -364.0),
-	"interact": Vector2(-52.0, -424.0),
+	"attack": Vector2(320.0, 726.0),
+	"item": Vector2(320.0, 634.0),
+	"guard": Vector2(250.0, 662.0),
+	"dodge": Vector2(240.0, 760.0),
+	## The three the game still needs and the design does not name: a small arc above the sword,
+	## same style, 24 px like the rest of the small ones.
+	"jump": Vector2(320.0, 562.0),
+	"lockon": Vector2(262.0, 578.0),
+	"interact": Vector2(210.0, 618.0),
 }
-const BTN_LABEL := {
-	"attack": "ATK", "guard": "GRD", "dodge": "DGE", "jump": "JMP",
-	"interact": "USE", "lockon": "LCK", "item": "ITM",
+const BTN_R := {
+	"attack": 42.0, "item": 24.0, "guard": 24.0, "dodge": 24.0,
+	"jump": 24.0, "lockon": 24.0, "interact": 24.0,
 }
 
 ## Dark-fantasy palette: warm black glass inside a thin gold rim. No grey plastic.
-const GOLD := Color("#C09A55")
+const GOLD := Color("#D6B25C")
 const GOLD_BRIGHT := Color("#F0D79A")
 const ICON := Color("#F2E2BC")
 const LABEL := Color("#C9AC79")
 const BTN_FILL := Color(0.051, 0.038, 0.030, 0.88)
 const BTN_FILL_DOWN := Color(0.235, 0.176, 0.086, 0.88)
-const STICK_RING := Color("#C9A96A")
+const STICK_RING := Color("#D6B25C")
 ## Same warm-black glass the buttons sit on. Without it the ring sat straight on the paving at
 ## 1.5:1 and the stick disappeared on bright stone.
 const STICK_DISC := Color(0.051, 0.038, 0.030, 0.60)
@@ -65,6 +61,10 @@ var look_last := Vector2.ZERO
 var button_touches := {}
 var held := {}
 var follow_cam : Node3D = null
+## How many potions are left, straight from the player's inventory. -1 means "not told yet" and
+## nothing is drawn, so the HUD never shows a count it made up.
+var potion_count := -1
+var potion_max := 3
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -91,7 +91,7 @@ func _process(delta: float) -> void:
 
 func _relayout() -> void:
 	var s := _ui_scale()
-	stick_center = Vector2(STICK_INSET * s, _vp().y - STICK_LIFT * s)
+	stick_center = _design_offset() + STICK_CENTRE * s
 	_apply_camera_framing(_vp())
 	queue_redraw()
 
@@ -103,40 +103,63 @@ func _apply_camera_framing(_vp: Vector2) -> void:
 func _vp() -> Vector2:
 	return get_viewport().get_visible_rect().size
 
-func _ui_scale() -> float:
-	## Width-driven, so a tall phone gets more clear screen instead of fatter buttons, but capped
-	## by height: the whole cluster is 435 design units tall and has to clear the notch (44) and
-	## the home indicator (34). At 390x844 neither bound binds; on a short landscape window the
-	## height bound takes over and the cluster shrinks instead of running off the top.
+func _design_scale() -> float:
 	var vp := _vp()
-	var by_width: float = clamp(vp.x / DESIGN_W, 0.80, 1.60)
-	var by_height := maxf((vp.y - 78.0) / CLUSTER_HEIGHT, 0.60)
-	return min(by_width, by_height)
+	return minf(vp.x / DESIGN.x, vp.y / DESIGN.y)
+
+func _design_offset() -> Vector2:
+	var vp := _vp()
+	var sc := _design_scale()
+	return (vp - DESIGN * sc) * 0.5
+
+func _ui_scale() -> float:
+	## One scale for the whole overlay, taken from the design rectangle and centred, so the layout
+	## the user specified lands where he put it on any window shape.
+	return _design_scale()
 
 func _btn_pos(bname: String, s: float) -> Vector2:
-	var vp := _vp()
-	var o: Vector2 = BTN_AT[bname]
-	return Vector2(vp.x + o.x * s, vp.y + o.y * s)
+	return _design_offset() + (BTN_AT[bname] as Vector2) * s
 
 func _hit_radius(bname: String, s: float) -> float:
 	## A finger is wider than a 19 px disc: compact buttons get the same forgiving reach as the
 	## big ones, capped so two neighbours can never both claim the same tap.
 	return maxf(float(BTN_R[bname]) * 1.2, 25.0) * s
 
+## The potion count, told by the inventory itself: one filled pip per potion left, the spent ones
+## left as an empty ring. No digits, so the user's "no letters anywhere" rule still holds.
+func set_potions(count: int, maximum: int) -> void:
+	potion_count = count
+	potion_max = maxi(maximum, 1)
+	queue_redraw()
+
 func _draw() -> void:
 	var s := _ui_scale()
 	_draw_stick(s)
-	var font := get_theme_default_font()
 	for bname in BTN_AT:
-		_draw_button(bname, _btn_pos(bname, s), float(BTN_R[bname]) * s, s, font, BTN_LABEL.get(bname, bname))
+		_draw_button(bname, _btn_pos(bname, s), float(BTN_R[bname]) * s, s, null, "")
+	_draw_potion_pips(s)
+
+func _draw_potion_pips(s: float) -> void:
+	if potion_count < 0:
+		return
+	var base := _btn_pos("item", s) + Vector2(0.0, 33.0 * s)
+	var step := 9.0 * s
+	var rad := 3.0 * s
+	for i in potion_max:
+		var c := base + Vector2((float(i) - float(potion_max - 1) * 0.5) * step, 0.0)
+		if i < potion_count:
+			draw_circle(c, rad, GOLD_BRIGHT)
+		else:
+			draw_arc(c, rad, 0.0, TAU, 16, Color(0.588, 0.471, 0.204, 0.55), maxf(1.0, 1.2 * s), true)
 
 func _draw_stick(s: float) -> void:
 	var r := STICK_RADIUS * s
 	# A dark halo first: the ring alone disappeared against dark grass and read as a hole.
-	draw_circle(stick_center + Vector2(0, 2.0 * s), (r + 1.0 * s), Color(0, 0, 0, 0.30))
-	draw_circle(stick_center, r, STICK_DISC)
-	draw_arc(stick_center, r - 2.0 * s, 0.0, TAU, 64, Color(0, 0, 0, 0.40), 1.4 * s)
-	draw_arc(stick_center, r, 0.0, TAU, 64, Color(STICK_RING, 0.85), 2.0 * s)
+	## Same rule as the buttons: nothing inside. The stick is a ring, the paving shows through.
+	draw_arc(stick_center, r + 2.0 * s, 0.0, TAU, 64, Color(0, 0, 0, 0.45), 2.0 * s, true)
+	draw_arc(stick_center, r, 0.0, TAU, 64, STICK_RING, 2.0 * s, true)
+	draw_arc(stick_center, r - 2.0 * s, 0.0, TAU, 64, Color(0.588, 0.471, 0.204, 0.60), maxf(1.0, s), true)
+	draw_arc(stick_center, r - 3.5 * s, 0.0, TAU, 64, Color(0, 0, 0, 0.45), 1.5 * s, true)
 	var knob := stick_center + stick_vec * r
 	_circle_gradient(knob, KNOB_RADIUS * s, KNOB_TOP, KNOB_BOTTOM)
 	draw_arc(knob, KNOB_RADIUS * s, 0.0, TAU, 48, Color(KNOB_EDGE, 0.90), 1.6 * s)
@@ -154,27 +177,27 @@ func _circle_gradient(center: Vector2, radius: float, top: Color, bottom: Color)
 func _draw_button(bname: String, at: Vector2, radius: float, s: float, font: Font, label: String) -> void:
 	var down : bool = held.get(bname, false)
 	var center := at + (Vector2(0, 1.5 * s) if down else Vector2.ZERO)
-	# Soft shadow so the rim still reads over bright paving, then warm-black glass, then gold.
-	draw_circle(center + Vector2(0, 2.0 * s), radius + 1.0 * s, Color(0, 0, 0, 0.30))
-	draw_circle(center, radius, BTN_FILL_DOWN if down else BTN_FILL)
-	draw_arc(center, radius - 2.0 * s, 0.0, TAU, 56, Color(0, 0, 0, 0.40), 1.4 * s)
-	if down:
-		draw_arc(center, radius + 1.5 * s, 0.0, TAU, 56, Color(GOLD_BRIGHT, 0.32), 3.0 * s)
-	draw_arc(center, radius, 0.0, TAU, 56, GOLD_BRIGHT if down else GOLD, (2.2 if radius > 21.0 * s else 1.7) * s)
-	var ink := Color("#FFF3D6") if down else ICON
-	## Icon sits above the label with clear air between them: at 1.05r centred at -0.25r the
-	## lowest point of the shield was landing on the G.
-	var icon_h := radius * 1.05
-	_icon(bname, center + Vector2(0, -radius * 0.28), icon_h, ink)
-	if font:
-		var w := radius * 2.4
-		var fs := int(maxf(radius * 0.42, 9.0))
-		draw_string(font, center + Vector2(-w * 0.5, radius * 0.70), label, HORIZONTAL_ALIGNMENT_CENTER, w, fs, Color(GOLD_BRIGHT, 0.95) if down else LABEL)
+	## The user's rule for the interior: nothing in it. The scene shows through the button, and the
+	## button is a black halo, a 2 px gold rim and a 1 px dimmer inner line around a gold icon.
+	## Black halo 2 px outside the rim and another inside it. Measured on the sword: without it the
+	## gold went straight into the stone (13 luma apart) and into the torch flame (255) and the
+	## button disappeared in both.
+	draw_circle(center + Vector2(0, 1.5 * s), radius + 1.0 * s, Color(0, 0, 0, 0.45))
+	draw_arc(center, radius + 2.0 * s, 0.0, TAU, 64, Color(0, 0, 0, 0.45), 2.0 * s, true)
+	draw_arc(center, radius, 0.0, TAU, 64, GOLD_BRIGHT if down else GOLD, 2.0 * s, true)
+	draw_arc(center, radius - 2.0 * s, 0.0, TAU, 64, Color(0.588, 0.471, 0.204, 0.60), maxf(1.0, 1.0 * s), true)
+	draw_arc(center, radius - 3.5 * s, 0.0, TAU, 64, Color(0, 0, 0, 0.45), 1.5 * s, true)
+	var ink := Color("#FFF3D6") if down else Color("#D6B25C")
+	## Icon size is the user's: 48 units for the sword, 24 for everything else.
+	var icon_h := (48.0 if bname == "attack" else 24.0) * s
+	_icon(bname, center, icon_h, ink)
 
 func _icon(kind: String, c: Vector2, h: float, col: Color) -> void:
 	## Simple line icons, drawn in a 28-unit box scaled by h/28.
 	var u := h / 28.0
-	var w := 2.0 * maxf(u, 0.9)
+	## The user's spec is a 3 px gold stroke for every icon; 1.8 measured as 1 px and read as a
+	## shaky hairline next to the 48-unit sword.
+	var w := 3.0 * _design_scale()
 	match kind:
 		"attack": # upright sword: tapered blade, crossguard, short grip
 			draw_line(c + Vector2(0, -9) * u, c + Vector2(0, 6) * u, col, w)
