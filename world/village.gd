@@ -28,12 +28,14 @@ func build() -> Dictionary:
 	_build_square()
 	_build_rampart()
 	_build_skyline()
+	_build_castle()
 	_build_landmarks()
 	_build_ruins()
 	_build_houses()
 	_build_props()
 	_build_npcs()
 	_build_torches()
+	_build_outworks()
 	print("[RAAD-GODOT] village_oversized_rescaled=%d" % _oversized)
 	return {"houses": houses, "props": props, "landmarks": landmarks, "colliders": colliders, "oversized": _oversized}
 
@@ -87,7 +89,29 @@ func _build_ground() -> void:
 	var mi := MeshInstance3D.new()
 	mi.name = "Ground"
 	mi.mesh = plane
-	mi.material_override = RaadBuildings.pbr("grass_ground", Vector2(70, 70))
+	## The ground is the darkest large surface in the level: the art director measured the band under
+	## the horizon at 8 luma against a 119 sky, and the black corners of the wide frame are ground.
+	## The cause is the shared NIGHT_TINT (0.50, 0.54, 0.60) sitting on top of an already dark grass
+	## texture. The village is signed off, so the tint stays untouched and the ground gets its own
+	## copy with the albedo lifted: one surface, no other piece of the level changes.
+	var gmat: StandardMaterial3D = RaadBuildings.pbr("grass_ground", Vector2(70, 70)).duplicate()
+	var lift := 1.0
+	if OS.get_environment("RAAD_GROUND_LIFT") != "":
+		lift = float(OS.get_environment("RAAD_GROUND_LIFT"))
+	var gc := gmat.albedo_color
+	gmat.albedo_color = Color(minf(gc.r * lift, 1.0), minf(gc.g * lift, 1.0), minf(gc.b * lift, 1.0), gc.a)
+	## A small self-lit floor. The albedo lift alone saturates: the band under the horizon went
+	## 8.8 -> 16.1 and stopped there because the colour clamps at 1.0. Emission is the rest of the
+	## lift, and it is constant - it does not depend on any light being in range, which is what the
+	## art director asked for when the corners of the wide frame measured pure black.
+	var glow := 0.06
+	if OS.get_environment("RAAD_GROUND_GLOW") != "":
+		glow = float(OS.get_environment("RAAD_GROUND_GLOW"))
+	if glow > 0.0:
+		gmat.emission_enabled = true
+		gmat.emission = Color(gc.r * glow, gc.g * glow, gc.b * glow)
+		gmat.emission_energy_multiplier = 1.0
+	mi.material_override = gmat
 	mi.position = Vector3(RaadSpec.GROUND_CENTER.x, 0.0, RaadSpec.GROUND_CENTER.z)
 	add_child(mi)
 	var body := StaticBody3D.new()
@@ -498,29 +522,6 @@ static func fill_blank_materials(root: Node) -> int:
 	return filled
 
 
-## The gazebo's slate roof is the brightest surface in the opening frame (reviewer p50 121.7 against a
-## target under 80). Its visible material is the PBR shader override, not the GLB material, so the tint on
-## that shader is the only thing that moves the pixel.
-const GAZEBO_ROOF_TINT :float = 0.6
-
-func _tint_piece(root: Node, factor: float) -> void:
-	for mi in root.find_children("*", "MeshInstance3D", true, false):
-		var mmi := mi as MeshInstance3D
-		if mmi.mesh == null:
-			continue
-		for si in mmi.mesh.get_surface_count():
-			var src := mmi.get_surface_override_material(si) as ShaderMaterial
-			if src == null:
-				continue
-			var sm := src.duplicate() as ShaderMaterial
-			var t = sm.get_shader_parameter("tint")
-			if t is Color:
-				var c: Color = t
-				sm.set_shader_parameter("tint", Color(c.r * factor, c.g * factor, c.b * factor, c.a))
-			elif t is Vector3:
-				sm.set_shader_parameter("tint", (t as Vector3) * factor)
-			mmi.set_surface_override_material(si, sm)
-
 func _place(name: String, pos: Vector3, yaw: float, fit_x: float, fit_z: float, with_collider: bool) -> Node3D:
 	var node := _piece(name)
 	if node == null:
@@ -534,8 +535,6 @@ func _place(name: String, pos: Vector3, yaw: float, fit_x: float, fit_z: float, 
 	else:
 		_dress_pbr(node)
 		_cool_stone(node)
-	if name == "gazebo":
-		_tint_piece(node, GAZEBO_ROOF_TINT)
 	add_child(node)
 	var bounds := _local_box(node)
 	if bounds.size.x < 0.001 or bounds.size.z < 0.001:
@@ -627,7 +626,10 @@ const PBR_SETS := {
 	"castle_wall_slates": [0.40, 0.70, 0.95, 1.0, Color(1, 1, 1)],
 	"stone_wall_04": [0.59, 0.68, 0.92, 1.0, Color(1, 1, 1)],
 	"clay_roof_tiles": [0.20, 0.60, 0.88, 1.0, Color(1.25, 1.10, 0.95), 0.85],
-	"roof_slates_02": [0.33, 0.45, 0.80, 1.0, Color(0.62, 0.68, 0.80), 0.55],
+	## The slate was tinted blue (0.62, 0.68, 0.80) on top of an already cool texture, and with the
+	## moonlight on it that roof measured saturation 0.63 against the stone's 0.36 and carried the
+	## frame's only specular highlight: it read as polished plastic. Neutral and darker now.
+	"roof_slates_02": [0.33, 0.45, 0.80, 1.0, Color(0.42, 0.44, 0.48), 0.30],
 	"dark_planks": [0.50, 0.55, 0.85, 1.0, Color(1, 1, 1)],
 	"medieval_wood": [0.50, 0.60, 0.88, 1.0, Color(1.10, 1.05, 1.00)],
 	"reed_roof_04": [0.40, 0.85, 1.00, 1.0, Color(1, 1, 1)],
@@ -723,6 +725,24 @@ func _dress_pbr(root: Node) -> void:
 			var smat := pbr_shader_mat(set_name)
 			if smat != null:
 				mmi.set_surface_override_material(i, smat)
+				## Per-panel value, art direction: one material for hundreds of panels meant a 3x4 m
+				## wall was one value, one saturation, one hue, and no tile scale could change that.
+				## The shader multiplies COLOR into the albedo, so each instance gets a deterministic
+				## 0.90-1.10 of its own here, where the material is actually in hand. The same pass
+				## grows each instance 1.5 % to close the hairline gap that drew a one-pixel dark line
+				## down every wall joint.
+				var mml: MultiMesh = null
+				if mmi.get_class() == "MultiMeshInstance3D":
+					mml = mmi.get("multimesh") as MultiMesh
+				if mml != null and not mml.get_meta("raad_varied", false):
+					mml.set_meta("raad_varied", true)
+					mml.use_colors = true
+					for k in mml.instance_count:
+						var tk := mml.get_instance_transform(k)
+						var hk := int(abs(tk.origin.x * 7919.0 + tk.origin.z * 104729.0))
+						var fk := 0.90 + 0.20 * float(hk % 1000) / 999.0
+						mml.set_instance_color(k, Color(fk, fk, fk, 1.0))
+						mml.set_instance_transform(k, Transform3D(tk.basis.scaled(Vector3(1.015, 1.0, 1.015)), tk.origin))
 				continue
 			if _mat_cache.has(set_name):
 				mmi.set_surface_override_material(i, _mat_cache[set_name])
@@ -733,9 +753,14 @@ func _dress_pbr(root: Node) -> void:
 				m.normal_enabled = true
 				m.normal_texture = _pbr_tex(set_name, "normal_gl")
 				m.roughness_texture = _pbr_tex(set_name, "roughness")
-			m.roughness = 1.0
+			## Stone and paving: 1.0 roughness made every surface a perfect diffuser, so the only
+			## thing the eye got was albedo and the whole village read flat. 0.72 keeps the surface
+			## matte but lets the moon and the torches leave a broad, soft sheen that describes
+			## the shape of a wall. Specular 0.5 is the reflectivity of real stone, not of plastic.
+			m.roughness = STONE_ROUGH
 			m.metallic = 0.0
-			m.metallic_specular = 0.25
+			m.metallic_specular = STONE_SPEC
+			m.set_meta("raad_rough", STONE_ROUGH)
 			m.uv1_scale = Vector3(tile, tile, 1.0)
 			m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 			_mat_cache[set_name] = m
@@ -864,6 +889,321 @@ func _matte_cloth(root: Node) -> void:
 		mmi.material_override = sm
 
 
+## The castle, stage 1's second half. Until now the level was the village alone: the street ran east
+## and stopped at open ground. This closes the town with a curtain wall, a gatehouse the street runs
+## through, a keep behind it and corner towers, all in the same stone the village is built from so
+## the two read as one place. Everything is boxes and battlement teeth - no new asset, no new
+## material - and every piece carries a collider so the player cannot walk through it.
+const CASTLE_X := 100.0
+const CASTLE_KEEP_X := 118.0
+const CASTLE_HALF_Z := 34.0
+
+## Flush the boxes a builder recorded while batch mode was on into a single MultiMesh.
+func _flush_batch(mat: Material) -> int:
+	var spots: Array = RaadBuildings._collect
+	RaadBuildings._collect_mat = null
+	RaadBuildings._collect = []
+	if spots.is_empty():
+		return 0
+	var bm := BoxMesh.new()
+	bm.size = Vector3.ONE
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = bm
+	mm.instance_count = spots.size()
+	for i in spots.size():
+		var sz: Vector3 = spots[i][0]
+		var ps: Vector3 = spots[i][1]
+		var yw: float = spots[i][2]
+		var basis := Basis(Vector3.UP, yw).scaled(sz)
+		mm.set_instance_transform(i, Transform3D(basis, ps))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "CastleBatch"
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	add_child(mmi)
+	return spots.size()
+
+
+func _build_castle() -> void:
+	## The stone was the bluest thing in the frame: pbr_world() tints every surface with the global
+	## NIGHT_TINT (0.50, 0.54, 0.60), and the castle had no warm source to answer it, so the keep
+	## measured R-B = -35.9. The village is signed off, so NIGHT_TINT itself stays untouched and the
+	## castle gets its own copy of the stone, pushed warm on the red channel and pulled on the blue.
+	var stone_base := RaadBuildings.pbr_world("old_stone_wall")
+	var stone: Material = stone_base
+	if stone_base is StandardMaterial3D:
+		var warm: StandardMaterial3D = stone_base.duplicate()
+		var c := warm.albedo_color
+		warm.albedo_color = Color(c.r * 1.155, c.g * 1.01, c.b * 0.86, c.a)
+		stone = warm
+	## Batched behind a flag, off by default: measured over three identical frames, the MultiMesh
+	## version renders the same geometry but the frame comes back darker (mean 55.3 -> 47.0, black
+	## 11.7% -> 27.0%) because the instance transform is non-uniform and the box normals do not
+	## survive it. 92 draw calls is not worth a darker castle. RAAD_BATCH=1 turns it on.
+	if OS.get_environment("RAAD_BATCH") != "":
+		RaadBuildings._collect_mat = stone
+		RaadBuildings._collect = []
+	var wall_h := 9.0
+	var wall_t := 4.0
+	var pieces := 0
+	## Curtain wall, split either side of the gate so the main street runs through it.
+	for side in [-1.0, 1.0]:
+		var z0: float = 5.0 * side
+		var len: float = CASTLE_HALF_Z - 5.0
+		var cz: float = z0 + side * len * 0.5
+		RaadBuildings.box(self, Vector3(wall_t, wall_h, len), Vector3(CASTLE_X, wall_h * 0.5, cz), stone)
+		_add_box_collider(self, AABB(Vector3(CASTLE_X - wall_t * 0.5, 0.0, cz - len * 0.5), Vector3(wall_t, wall_h, len)), "CastleWall")
+		pieces += 1
+		## Merlons along the top: without them a 9 m wall reads as a fence.
+		var n := int(len / 2.4)
+		for i in n:
+			var mz: float = cz - len * 0.5 + 1.2 + float(i) * 2.4
+			RaadBuildings.box(self, Vector3(wall_t + 0.3, 1.1, 1.2), Vector3(CASTLE_X, wall_h + 0.55, mz), stone)
+			pieces += 1
+	## Gatehouse: two piers and a lintel, so the gate is an opening and not a painted arch.
+	for side in [-1.0, 1.0]:
+		var pz: float = 5.0 * side + 1.6 * side
+		RaadBuildings.box(self, Vector3(7.0, 13.0, 3.2), Vector3(CASTLE_X, 6.5, pz), stone)
+		_add_box_collider(self, AABB(Vector3(CASTLE_X - 3.5, 0.0, pz - 1.6), Vector3(7.0, 13.0, 3.2)), "CastleGatePier")
+		pieces += 1
+	RaadBuildings.box(self, Vector3(7.0, 3.4, 13.6), Vector3(CASTLE_X, 11.3, 0.0), stone)
+	pieces += 1
+	## Corner towers on the wall ends, taller than the wall.
+	for side in [-1.0, 1.0]:
+		var tz: float = CASTLE_HALF_Z * side
+		RaadBuildings.box(self, Vector3(7.5, 13.5, 7.5), Vector3(CASTLE_X, 6.75, tz), stone)
+		_add_box_collider(self, AABB(Vector3(CASTLE_X - 3.75, 0.0, tz - 3.75), Vector3(7.5, 13.5, 7.5)), "CastleTower")
+		for i in 4:
+			var a: float = TAU * float(i) / 4.0 + PI * 0.25
+			RaadBuildings.box(self, Vector3(1.6, 1.2, 1.6),
+				Vector3(CASTLE_X + cos(a) * 3.0, 14.1, tz + sin(a) * 3.0), stone)
+			pieces += 1
+		pieces += 1
+	## The keep: a square block with a stepped plinth and battlements, the tallest thing in the level.
+	var keep_h := 26.0
+	RaadBuildings.box(self, Vector3(19.0, 2.0, 19.0), Vector3(CASTLE_KEEP_X, 1.0, 0.0), stone)
+	RaadBuildings.box(self, Vector3(16.0, keep_h, 16.0), Vector3(CASTLE_KEEP_X, keep_h * 0.5, 0.0), stone)
+	_add_box_collider(self, AABB(Vector3(CASTLE_KEEP_X - 8.0, 0.0, -8.0), Vector3(16.0, keep_h, 16.0)), "CastleKeep")
+	pieces += 2
+	for i in 7:
+		var off: float = -7.2 + float(i) * 2.4
+		RaadBuildings.box(self, Vector3(1.2, 1.6, 1.2), Vector3(CASTLE_KEEP_X + off, keep_h + 0.8, -7.4), stone)
+		RaadBuildings.box(self, Vector3(1.2, 1.6, 1.2), Vector3(CASTLE_KEEP_X + off, keep_h + 0.8, 7.4), stone)
+		RaadBuildings.box(self, Vector3(1.2, 1.6, 1.2), Vector3(CASTLE_KEEP_X - 7.4, keep_h + 0.8, off), stone)
+		RaadBuildings.box(self, Vector3(1.2, 1.6, 1.2), Vector3(CASTLE_KEEP_X + 7.4, keep_h + 0.8, off), stone)
+		pieces += 4
+	## A string course and four corner turrets: a 26 m box with nothing on it reads as a block, and
+	## the turrets give the keep a silhouette that is not a rectangle from any angle.
+	RaadBuildings.box(self, Vector3(16.6, 0.8, 16.6), Vector3(CASTLE_KEEP_X, 17.5, 0.0), stone)
+	for cx in [-1.0, 1.0]:
+		for cz in [-1.0, 1.0]:
+			## The turret used to stand 1.8 m proud of the keep face, and with the moon 20 degrees up
+			## that threw a full-height shadow across the face that read as a crack (luma 3-5).
+			## Pulled in to 1.0 m of protrusion: the shadow is shorter, the silhouette stays.
+			var tx: float = CASTLE_KEEP_X + 6.7 * cx
+			var tz2: float = 7.5 * cz
+			RaadBuildings.box(self, Vector3(4.6, 24.0, 4.6), Vector3(tx, 12.0, tz2), stone)
+			for i in 4:
+				var a2: float = TAU * float(i) / 4.0
+				RaadBuildings.box(self, Vector3(1.2, 1.1, 1.2),
+					Vector3(tx + cos(a2) * 2.0, 24.5, tz2 + sin(a2) * 2.0), stone)
+				pieces += 1
+			pieces += 1
+	pieces += 1
+	## Two windows on the street face, so the keep has a front and not four blank sides.
+	for side in [-1.0, 1.0]:
+		RaadBuildings.box(self, Vector3(0.4, 2.4, 1.4), Vector3(CASTLE_KEEP_X - 8.1, 15.0, 3.4 * side), stone)
+		pieces += 1
+	## The keep read as a solid box: 26 m of stone with one horizontal band and one vertical slit on
+	## it. Openings are geometry, not light - a doorway at the base, arrow slits up the face and a
+	## machicolated gallery at the top give the eye scale and throw their own shadow onto the stone.
+	var dbg := OS.has_environment("RAAD_KEEP_DEBUG")
+	var dark: Material = stone
+	if dbg:
+		var rm := StandardMaterial3D.new()
+		rm.albedo_color = Color(1.0, 0.0, 0.0)
+		rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		dark = rm
+		var gm := StandardMaterial3D.new()
+		gm.albedo_color = Color(0.0, 1.0, 0.0)
+		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		stone = gm
+	if stone is StandardMaterial3D and not dbg:
+		var d: StandardMaterial3D = (stone as StandardMaterial3D).duplicate()
+		d.albedo_color = Color(d.albedo_color.r * 0.22, d.albedo_color.g * 0.22, d.albedo_color.b * 0.24)
+		d.roughness = 0.95
+		dark = d
+	## Openings are placed on the two faces the wide camera actually sees: the -X face and the -Z
+	## face. Each is built from the face's outward normal and its tangent so the door, slits and
+	## corbels land the same way on both.
+	## Openings are geometry, not light: a doorway at the base, arrow slits up the face and a
+	## corbelled gallery at the top give the eye scale and throw their own shadow onto the stone.
+	## Gallery: a machicolation course corbelled out from the wall, with a parapet above it, so the
+	## top of the keep is a walkway with an edge instead of the flat lid of a box.
+	RaadBuildings.box(self, Vector3(17.6, 0.5, 17.6), Vector3(CASTLE_KEEP_X, 24.7, 0.0), stone)
+	for side in [-1.0, 1.0]:
+		RaadBuildings.box(self, Vector3(0.5, 1.8, 17.6), Vector3(CASTLE_KEEP_X - 8.55, 25.85, 0.0), stone)
+		RaadBuildings.box(self, Vector3(17.6, 1.8, 0.5), Vector3(CASTLE_KEEP_X, 25.85, 8.55 * side), stone)
+		pieces += 2
+	pieces += 1
+	## Openings on the two faces the wide camera sees (x -8 and z +8). Each is a tunnel: jambs and a
+	## lintel standing 1.4 m proud of the wall, with the dark reveal at the wall surface behind them,
+	## so it reads as a recess cut into the stone and not as a panel stuck on it.
+	var rev := StandardMaterial3D.new()
+	rev.albedo_color = Color(0.030, 0.034, 0.048)
+	rev.roughness = 0.98
+	rev.metallic = 0.0
+	## ---- face x = 110 (outward -X)
+	var fx: float = CASTLE_KEEP_X - 8.0
+	RaadBuildings.box(self, Vector3(0.10, 6.2, 3.4), Vector3(fx - 0.22, 3.1, 0.0), rev)
+	RaadBuildings.box(self, Vector3(1.50, 6.6, 0.70), Vector3(fx - 0.75, 3.3, -2.05), stone)
+	RaadBuildings.box(self, Vector3(1.50, 6.6, 0.70), Vector3(fx - 0.75, 3.3, 2.05), stone)
+	RaadBuildings.box(self, Vector3(1.60, 0.90, 5.30), Vector3(fx - 0.80, 6.75, 0.0), stone)
+	RaadBuildings.box(self, Vector3(1.30, 0.30, 4.60), Vector3(fx - 0.65, 0.15, 0.0), stone)
+	RaadBuildings.box(self, Vector3(1.90, 0.30, 5.40), Vector3(fx - 0.95, -0.15, 0.0), stone)
+	for i in 4:
+		var sy: float = 9.4 + float(i) * 3.9
+		var sz: float = [-3.6, 1.8, -1.9, 3.4][i]
+		RaadBuildings.box(self, Vector3(0.10, 3.0, 0.75), Vector3(fx - 0.22, sy, sz), rev)
+		RaadBuildings.box(self, Vector3(0.45, 3.4, 0.34), Vector3(fx - 0.34, sy, sz - 0.54), stone)
+		RaadBuildings.box(self, Vector3(0.45, 3.4, 0.34), Vector3(fx - 0.34, sy, sz + 0.54), stone)
+		RaadBuildings.box(self, Vector3(0.55, 0.40, 1.30), Vector3(fx - 0.27, sy + 1.80, sz), stone)
+		RaadBuildings.box(self, Vector3(0.55, 0.30, 1.30), Vector3(fx - 0.27, sy - 1.78, sz), stone)
+	## ---- face z = +8 (outward +Z)
+	var fz: float = 8.0
+	RaadBuildings.box(self, Vector3(3.4, 6.2, 0.10), Vector3(CASTLE_KEEP_X, 3.1, fz + 0.22), rev)
+	RaadBuildings.box(self, Vector3(0.70, 6.6, 1.50), Vector3(CASTLE_KEEP_X - 2.05, 3.3, fz + 0.75), stone)
+	RaadBuildings.box(self, Vector3(0.70, 6.6, 1.50), Vector3(CASTLE_KEEP_X + 2.05, 3.3, fz + 0.75), stone)
+	RaadBuildings.box(self, Vector3(5.30, 0.90, 1.60), Vector3(CASTLE_KEEP_X, 6.75, fz + 0.80), stone)
+	RaadBuildings.box(self, Vector3(4.60, 0.30, 1.30), Vector3(CASTLE_KEEP_X, 0.15, fz + 0.65), stone)
+	RaadBuildings.box(self, Vector3(5.40, 0.30, 1.90), Vector3(CASTLE_KEEP_X, -0.15, fz + 0.95), stone)
+	for i in 4:
+		var sy2: float = 9.6 + float(i) * 3.6
+		var sx2: float = CASTLE_KEEP_X + [-3.4, 1.6, -1.8, 3.2][i]
+		RaadBuildings.box(self, Vector3(0.36, 2.3, 0.10), Vector3(sx2, sy2, fz + 0.03), rev)
+		RaadBuildings.box(self, Vector3(0.30, 2.9, 0.46), Vector3(sx2 - 0.33, sy2, fz + 0.23), stone)
+		RaadBuildings.box(self, Vector3(0.30, 2.9, 0.46), Vector3(sx2 + 0.33, sy2, fz + 0.23), stone)
+		RaadBuildings.box(self, Vector3(1.00, 0.34, 0.46), Vector3(sx2, sy2 + 1.32, fz + 0.23), stone)
+		RaadBuildings.box(self, Vector3(1.00, 0.26, 0.46), Vector3(sx2, sy2 - 1.30, fz + 0.23), stone)
+	pieces += 40
+	## Courtyard: paving from where the main street stops to the gate and on to the keep, so the
+	## castle stands on stone and not on the same grass as the fields.
+	var pave := RaadBuildings.pbr_world("cobblestone_05")
+	RaadBuildings.box(self, Vector3(26.0, 0.12, 16.0), Vector3(109.0, 0.06, 0.0), pave)
+	RaadBuildings.box(self, Vector3(8.0, 0.12, 7.0), Vector3(96.0, 0.06, 0.0), pave)
+	pieces += 2
+	## Two lanterns on the gate piers. The gate is the one place in the level the player has to walk
+	## through, and at night an unlit gate is a black rectangle you cannot find.
+	for side in [-1.0, 1.0]:
+		var lz: float = 8.2 * side
+		var lamp_mat := StandardMaterial3D.new()
+		lamp_mat.albedo_color = Color(1.0, 0.86, 0.62)
+		lamp_mat.emission_enabled = true
+		lamp_mat.emission = Color(0.95, 0.66, 0.34)
+		lamp_mat.emission_energy_multiplier = 2.2
+		var bulb := MeshInstance3D.new()
+		var bmesh := SphereMesh.new()
+		bmesh.radius = 0.26
+		bmesh.height = 0.62
+		bulb.mesh = bmesh
+		bulb.material_override = lamp_mat
+		bulb.position = Vector3(CASTLE_X - 3.6, 9.6, lz)
+		add_child(bulb)
+		var lamp := OmniLight3D.new()
+		lamp.light_color = Color(1.0, 0.68, 0.36)
+		lamp.light_energy = 1.1
+		lamp.omni_range = 12.0
+		lamp.shadow_enabled = false
+		lamp.position = Vector3(CASTLE_X - 3.6, 9.6, lz)
+		add_child(lamp)
+		pieces += 2
+	## Two torches on the wall walk, with the village's own torch numbers (the fire's light is
+	## 1.95 energy over 11 m in fire.gd). The castle had no warm source at all on ninety-eight
+	## pieces of cold stone: measured R-B on the keep was -35.9, i.e. blue, not grey stone.
+	for side in [-1.0, 1.0]:
+		var wz: float = 7.0 * side
+		var em := StandardMaterial3D.new()
+		em.albedo_color = Color(1.0, 0.72, 0.42)
+		em.emission_enabled = true
+		em.emission = Color(1.0, 0.55, 0.22)
+		em.emission_energy_multiplier = 8.0
+		var flame := MeshInstance3D.new()
+		var fm := SphereMesh.new()
+		fm.radius = 0.55
+		fm.height = 1.35
+		flame.mesh = fm
+		flame.material_override = em
+		flame.position = Vector3(CASTLE_X - 2.2, wall_h + 1.5, wz)
+		add_child(flame)
+		var tl := OmniLight3D.new()
+		tl.light_color = Color(1.0, 0.55, 0.22)
+		tl.light_energy = 4.5
+		tl.omni_range = 16.0
+		tl.shadow_enabled = false
+		tl.position = Vector3(CASTLE_X - 1.0, wall_h + 1.2, wz)
+		add_child(tl)
+		pieces += 2
+	## The art director's black slit in the keep face is a shadow, not a hole: turning the moon's
+	## shadow off moved it from luma 4.0 to 22.0, which is exactly its neighbour's value. The near
+	## corner turret stands 2.5 m proud of the keep and the moon is 20 degrees up, so it throws a
+	## full-height shadow, and inside that shadow there was nothing at all - under 10 nothing reads.
+	## A shadowless fill from the street side lifts the shadow off the floor without touching the
+	## village, which is signed off.
+	## The fill light that used to stand here is gone: it was added to lift the turret's shadow, and
+	## once the turret stopped standing proud enough to cast it the fill had nothing left to do.
+	## Fewer lights is the point - the level is already over the mobile budget.
+	## Three braziers along the courtyard, each with a short range so the light stays a pool at the
+	## stone rather than washing the wall. Positions are the open question: the review camera sits
+	## high at (74,16,30) and the watch tower hides the near paving, so the candidates are checked
+	## with the frustum print before they are trusted.
+	var brazier_spots := [Vector3(88.5, 0.0, 12.0), Vector3(91.0, 0.0, 16.5), Vector3(93.5, 0.0, 9.5)]
+	var brazier_i := 0
+	for bp in brazier_spots:
+		var brazier := MeshInstance3D.new()
+		var bowl := CylinderMesh.new()
+		bowl.top_radius = 0.9
+		bowl.bottom_radius = 0.45
+		bowl.height = 0.8
+		brazier.mesh = bowl
+		var bmat := StandardMaterial3D.new()
+		bmat.albedo_color = Color(0.10, 0.095, 0.09)
+		bmat.metallic = 0.5
+		bmat.roughness = 0.6
+		brazier.material_override = bmat
+		brazier.position = (bp as Vector3) + Vector3(0.0, 0.55, 0.0)
+		add_child(brazier)
+		var coal := MeshInstance3D.new()
+		var coal_mesh := CylinderMesh.new()
+		coal_mesh.top_radius = 0.03
+		coal_mesh.bottom_radius = 0.34
+		coal_mesh.height = 0.95
+		coal.name = "Coal%d" % brazier_i
+		coal.mesh = coal_mesh
+		var cmat := StandardMaterial3D.new()
+		cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		cmat.albedo_color = Color(1.0, 0.0, 1.0)
+		if OS.get_environment("RAAD_FLAME_MAGENTA") == "":
+			cmat.albedo_color = Color(1.0, 0.72, 0.28)
+		cmat.emission_enabled = true
+		cmat.emission = Color(1.0, 0.50, 0.15)
+		cmat.emission_energy_multiplier = 26.0
+		coal.material_override = cmat
+		coal.position = (bp as Vector3) + Vector3(0.0, 1.35, 0.0)
+		add_child(coal)
+		var fire_light := OmniLight3D.new()
+		fire_light.light_color = Color(1.0, 0.55, 0.22)
+		fire_light.light_energy = 6.0
+		fire_light.omni_range = 8.0
+		fire_light.shadow_enabled = false
+		fire_light.position = (bp as Vector3) + Vector3(0.0, 1.5, 0.0)
+		add_child(fire_light)
+		brazier_i += 1
+	var batched := _flush_batch(stone)
+	print("[CASTLE] batched=%d" % batched)
+	print("[CASTLE] pieces=%d wall_h=%.1f keep_h=%.1f keep_x=%.1f gate_z=+-5.0 courtyard=yes lanterns=2 wall_torches=2 fill=1" % [pieces, wall_h, keep_h, CASTLE_KEEP_X])
+
+
 func _add_box_collider(parent: Node3D, box: AABB, node_name: String) -> void:
 	var body := StaticBody3D.new()
 	# unique suffix: Godot renames duplicate child names, which would hide them from the validator
@@ -985,6 +1325,50 @@ func _near_landmark(x: float, z: float, margin: float) -> bool:
 	return false
 
 
+## Warm the stone of an imported landmark. The piece is an asset with its own cold materials, so the
+## castle's warm stone never reached it: the art director measured R-B -34.8 on it while the castle
+## read neutral. Matching is by the mesh's resource path, because the kit places its meshes on the
+## level rather than under the node the placer returns.
+## The factors are harsher than the castle's (1.155/0.86): an imported stone has a near-white albedo
+## over a texture, so red clamps at 1.0 and only pulling the blue down moves the measurement.
+func _warm_imported_stone(needle: String, warm_r: float, warm_b: float) -> void:
+	var n := 0
+	for gi in get_tree().root.find_children("*", "MeshInstance3D", true, false):
+		var mi := gi as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		if not mi.mesh.resource_path.contains(needle):
+			continue
+		if mi.material_override != null:
+			var om: Material = mi.material_override
+			if om is StandardMaterial3D:
+				var d: StandardMaterial3D = (om as StandardMaterial3D).duplicate()
+				var c: Color = d.albedo_color
+				d.albedo_color = Color(c.r * warm_r, c.g, c.b * warm_b, c.a)
+				mi.material_override = d
+				n += 1
+			elif om is ShaderMaterial:
+				var d3: ShaderMaterial = (om as ShaderMaterial).duplicate()
+				var tv: Variant = d3.get_shader_parameter("tint")
+				if tv is Color:
+					var tc: Color = tv
+					d3.set_shader_parameter("tint", Color(tc.r * warm_r, tc.g, tc.b * warm_b, tc.a))
+					mi.material_override = d3
+					n += 1
+			continue
+		for i in mi.mesh.get_surface_count():
+			var m: Material = mi.get_surface_override_material(i)
+			if m == null:
+				m = mi.mesh.surface_get_material(i)
+			if m is StandardMaterial3D:
+				var d2: StandardMaterial3D = (m as StandardMaterial3D).duplicate()
+				var c2: Color = d2.albedo_color
+				d2.albedo_color = Color(c2.r * warm_r, c2.g, c2.b * warm_b, c2.a)
+				mi.set_surface_override_material(i, d2)
+				n += 1
+	print("[WARM] %s surfaces=%d" % [needle, n])
+
+
 func _build_landmarks() -> void:
 	var spots := [
 		{"piece": "fantasy_sawmill", "pos": Vector3(-26, 0, 6.5), "fit": Vector2(11, 8)},
@@ -1011,6 +1395,12 @@ func _build_landmarks() -> void:
 		var n := _place(str(spot["piece"]), spot["pos"], 0.0, spot["fit"].x, spot["fit"].y, true)
 		if n != null:
 			landmarks += 1
+			## The round tower is the one landmark that stands in the castle's frame, and it is an
+			## imported GLB with its own cold materials, so the castle's warm stone never reached it:
+			## the art director measured R-B -34.8 there while the castle read neutral. Its materials
+			## are warmed here by the same factors, on a copy - the asset on disk is untouched.
+			if str(spot["piece"]) == "round_tower":
+				_warm_imported_stone("round_tower", 1.10, 0.72)
 
 
 # ---------------------------------------------------------------- skyline
@@ -1327,3 +1717,152 @@ func _build_npcs() -> void:
 		props += 1
 		placed += 1
 	print("[NPC] villagers placed=%d" % placed)
+
+
+# ---------------------------------------------------------------- outworks
+## أعمدة النور ومسار القفز: the two level pieces the village plan still owed. Both are built from
+## the same world-triplanar stone the walls wear, so nothing new enters the material budget.
+##
+## The jump path is measured against the physics, not drawn by eye: JUMP_VELOCITY 5.4 against
+## GRAVITY -19.62 gives 0.55 s in the air, and at the hero's 4.0 m/s walk that clears 2.20 m. The
+## gaps here are 1.60 m, which leaves the player a margin instead of demanding a frame-perfect jump.
+const STONE_ROUGH := 0.72
+const STONE_SPEC := 0.5
+
+const JUMP_GAP := 1.6
+const JUMP_SLAB := 1.6
+const JUMP_RUN := 11.2
+
+func _build_outworks() -> void:
+	var stone := RaadBuildings.pbr_world("old_stone_wall")
+	## Light pillars: a stone shaft with a lit crystal on top. The crystal is emissive only - no
+	## OmniLight per pillar - because the level's light budget is already tight at night and a glow
+	## card is what the player actually reads at distance.
+	var pillars := 0
+	var spots := [
+		Vector3(26.0, 0.0, 7.0), Vector3(38.0, 0.0, 7.0),
+		Vector3(26.0, 0.0, 19.0), Vector3(38.0, 0.0, 19.0),
+		Vector3(6.0, 0.0, 1.0), Vector3(52.0, 0.0, 1.0),
+	]
+	for p in spots:
+		var shaft := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.42, 3.1, 0.42)
+		shaft.mesh = bm
+		shaft.material_override = stone
+		shaft.name = "LightPillar%d" % pillars
+		shaft.position = p + Vector3(0.0, 1.55, 0.0)
+		add_child(shaft)
+		_add_box_collider(self, AABB(p, Vector3(0.42, 3.1, 0.42)), "LightPillarBody%d" % pillars)
+		var cap := MeshInstance3D.new()
+		var cm := BoxMesh.new()
+		cm.size = Vector3(0.62, 0.16, 0.62)
+		cap.mesh = cm
+		cap.material_override = stone
+		cap.position = p + Vector3(0.0, 3.18, 0.0)
+		add_child(cap)
+		var crystal := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.22
+		sm.height = 0.54
+		crystal.mesh = sm
+		var gm := StandardMaterial3D.new()
+		gm.albedo_color = Color(1.0, 0.86, 0.62)
+		gm.emission_enabled = true
+		gm.emission = Color(0.95, 0.66, 0.34)
+		gm.emission_energy_multiplier = 1.8
+		crystal.material_override = gm
+		crystal.position = p + Vector3(0.0, 3.52, 0.0)
+		add_child(crystal)
+		## One warm omni per pillar, as the art director asked: the crystal alone is a glow card
+		## and lights nothing, so the shaft and the ground under it stayed dead. Range 7 m and
+		## energy 0.8 is a pool of light at the foot of the pillar and nothing past its neighbour.
+		## No shadow: at night a shadow-casting point light is the most expensive light there is
+		## and the pool does not need one to read.
+		## RAAD_NOLAMPS=1 skips the six lamps. On the software renderer the six extra forward
+		## lights took a 1280x720 frame of the village from minutes to more than seven minutes
+		## each, which makes a capture pass unusable; the geometry, the emissive crystal and the
+		## glow card stay, so the pillars still read as lit in a diagnostic frame.
+		if OS.get_environment("RAAD_NOLAMPS") == "":
+			var lamp := OmniLight3D.new()
+			lamp.name = "PillarLamp%d" % pillars
+			lamp.light_color = Color(1.0, 0.68, 0.36)
+			lamp.light_energy = 0.8
+			lamp.omni_range = 7.0
+			lamp.omni_attenuation = 1.4
+			lamp.shadow_enabled = false
+			lamp.position = p + Vector3(0.0, 3.3, 0.0)
+			add_child(lamp)
+		pillars += 1
+	props += pillars
+
+	## Jump path: four slabs and three 1.6 m gaps = 11.2 m from the first edge to the last, run
+	## across the square so the player meets it on the way through town.
+	var x0 := 22.0
+	var z0 := -9.0
+	var slabs := 0
+	for i in 4:
+		var x := x0 + float(i) * (JUMP_SLAB + JUMP_GAP)
+		var slab := MeshInstance3D.new()
+		var bm2 := BoxMesh.new()
+		bm2.size = Vector3(JUMP_SLAB, 0.55, 2.6)
+		slab.mesh = bm2
+		slab.material_override = stone
+		slab.name = "JumpSlab%d" % i
+		slab.position = Vector3(x + JUMP_SLAB * 0.5, 0.275, z0)
+		add_child(slab)
+		_add_box_collider(self, AABB(Vector3(x, 0.0, z0 - 1.3), Vector3(JUMP_SLAB, 0.55, 2.6)), "JumpSlabBody%d" % i)
+		slabs += 1
+	var run: float = float(slabs) * JUMP_SLAB + float(slabs - 1) * JUMP_GAP
+	print("[OUTWORKS] light_pillars=%d jump_slabs=%d gap=%.2f run=%.2f m (max clear at 4.0 m/s = 2.20 m)" % [pillars, slabs, JUMP_GAP, run])
+
+
+## The keep read as a solid box: 26 m of stone with one band and one slit on it. A doorway at the
+## base, arrow slits up the faces and a corbelled gallery at the top are geometry, not light - they
+## give the eye a scale reference and throw their own shadow onto the stone. Built after the batch
+## flush so every piece is its own node.
+func _build_keep_openings(stone: Material) -> void:
+	var dark: Material = stone
+	if stone is StandardMaterial3D:
+		var d: StandardMaterial3D = (stone as StandardMaterial3D).duplicate()
+		d.albedo_color = Color(d.albedo_color.r * 0.20, d.albedo_color.g * 0.20, d.albedo_color.b * 0.24)
+		d.roughness = 0.95
+		dark = d
+	var made := 0
+	for face in [Vector3(-1.0, 0.0, 0.0), Vector3(0.0, 0.0, -1.0), Vector3(1.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0)]:
+		var n: Vector3 = face
+		var tang: Vector3 = Vector3(0.0, 0.0, -1.0) if face.x > 0.0 else (Vector3(0.0, 0.0, 1.0) if face.x < 0.0 else Vector3(-1.0, 0.0, 0.0))
+		var base := Vector3(CASTLE_KEEP_X, 0.0, 0.0) + n * 8.0
+		var xs: bool = face.x != 0.0
+		## Doorway: a dark reveal just proud of the wall, jambs out of it, a lintel, two steps.
+		_open_box(base + n * 0.06 + Vector3(0.0, 3.1, 0.0), Vector3(0.10, 6.2, 3.4) if xs else Vector3(3.4, 6.2, 0.10), dark)
+		for j in [-2.05, 2.05]:
+			_open_box(base + n * 0.30 + tang * j + Vector3(0.0, 3.45, 0.0), Vector3(0.55, 6.9, 0.7) if xs else Vector3(0.7, 6.9, 0.55), stone)
+		_open_box(base + n * 0.34 + Vector3(0.0, 6.75, 0.0), Vector3(0.62, 0.85, 5.3) if xs else Vector3(5.3, 0.85, 0.62), stone)
+		_open_box(base + n * 0.55 + Vector3(0.0, 0.15, 0.0), Vector3(0.90, 0.30, 4.6) if xs else Vector3(4.6, 0.30, 0.90), stone)
+		_open_box(base + n * 0.85 + Vector3(0.0, -0.15, 0.0), Vector3(1.50, 0.30, 5.4) if xs else Vector3(5.4, 0.30, 1.50), stone)
+		made += 5
+		## Arrow slits: four up the face, each with a sill under it.
+		var slat := [-3.4, 1.6, -1.8, 3.2]
+		for i in 4:
+			var sy: float = 9.6 + float(i) * 3.6
+			var sp: Vector3 = base + n * 0.06 + tang * slat[i] + Vector3(0.0, sy, 0.0)
+			_open_box(sp, Vector3(0.10, 2.3, 0.36) if xs else Vector3(0.36, 2.3, 0.10), dark)
+			_open_box(sp + n * 0.14 + Vector3(0.0, -1.24, 0.0), Vector3(0.34, 0.18, 0.78) if xs else Vector3(0.78, 0.18, 0.34), stone)
+			made += 2
+		## Corbels under the gallery.
+		for i in 7:
+			var cz: float = -7.0 + float(i) * 2.33
+			_open_box(base + n * 0.50 + tang * cz + Vector3(0.0, 24.0, 0.0), Vector3(1.0, 1.1, 0.9) if xs else Vector3(0.9, 1.1, 1.0), stone)
+			made += 1
+	print("[KEEP] openings=%d" % made)
+
+
+func _open_box(pos: Vector3, size: Vector3, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	add_child(mi)

@@ -6,6 +6,8 @@ uniform vec4 col_hot : source_color = vec4(1.0, 0.70, 0.24, 1.0);
 uniform vec4 col_mid : source_color = vec4(1.0, 0.45, 0.07, 1.0);
 uniform vec4 col_cold : source_color = vec4(0.62, 0.08, 0.02, 1.0);
 uniform float strength = 0.38;
+// Review captures need the flame at a fixed moment: -1 means live TIME, anything else pins it.
+uniform float time_pin = -1.0;
 
 float hash21(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -24,7 +26,8 @@ float vnoise(vec2 p) {
 
 void fragment() {
 	vec2 uv = UV;
-	float rise = TIME * 1.7;
+	float t_now = (time_pin >= 0.0) ? time_pin : TIME;
+	float rise = t_now * 1.7;
 	float n = vnoise(vec2(uv.x * 5.0, uv.y * 4.0 - rise));
 	float n2 = vnoise(vec2(uv.x * 11.0 + 3.7, uv.y * 9.0 - rise * 2.1));
 	float flick = 0.72 + 0.55 * n * n2;

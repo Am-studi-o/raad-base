@@ -41,6 +41,8 @@ signal died
 
 func _ready() -> void:
 	current_health = total_health
+	if not _bar_diag and "--bardiag" in OS.get_cmdline_user_args():
+		_bar_diag = true
 	if not _bar_diag and OS.has_feature("web"):
 		_bar_diag = String(JavaScriptBridge.eval("window.location.search", true)).contains("bardiag=1")
 	if hit_reporting_node:
@@ -99,6 +101,7 @@ func _power_of(_by_what) -> int:
 
 ## Direct damage entry point, for anything that already knows the number (no attack resource).
 func take_damage(amount: int) -> void:
+	print("[HIT] t=%d damage APPLIED %d to %s hp=%d->%d" % [Time.get_ticks_msec(), amount, owner.name if owner != null else "?", current_health, maxi(0, current_health - amount)])
 	if _dead or amount <= 0:
 		return
 	current_health = maxi(current_health - amount, 0)
@@ -147,6 +150,8 @@ func reset() -> void:
 ## last given, so showing it blind drew a red stripe across the middle of the screen with nothing
 ## under it.
 func _place_bar() -> bool:
+	if _bar_diag and (health_bar_control == null or hit_reporting_node == null):
+		print("[BARWHY] control=", health_bar_control, " host=", hit_reporting_node)
 	if health_bar_control == null or hit_reporting_node == null:
 		return false
 	if not is_instance_valid(hit_reporting_node) or current_health <= 0.0:
@@ -170,14 +175,24 @@ func _place_bar() -> bool:
 	## A bar belongs over a body the player can see. Behind the lens, or behind a stall, it reads as
 	## a red stripe floating across the touch buttons with nothing under it.
 	if cam.is_position_behind(world):
+		if _bar_diag:
+			print("[BARWHY] behind lens world=", world, " cam=", cam.global_position, " cam_basis_z=", cam.global_transform.basis.z)
 		health_bar_control.hide()
 		return false
 	var space := host.get_world_3d().direct_space_state
 	if space != null:
 		var q := PhysicsRayQueryParameters3D.create(cam.global_position, world)
 		q.collide_with_areas = false
+		var excl : Array[RID] = []
 		if host is CollisionObject3D:
-			q.exclude = [(host as CollisionObject3D).get_rid()]
+			excl.append((host as CollisionObject3D).get_rid())
+		## The third-person camera sits behind the hero, so the hero's own body lies on the ray to
+		## every enemy in front of him and every bar read as "occluded". He is the one looking, not
+		## something in the way, so he never blocks a bar.
+		for p in get_tree().get_nodes_in_group("player"):
+			if p is CollisionObject3D:
+				excl.append((p as CollisionObject3D).get_rid())
+		q.exclude = excl
 		var blocked := space.intersect_ray(q)
 		## Temporary diagnosis, on only when the page asks for it with ?bardiag=1: who owns this
 		## bar, where it and its host sit, and what the occlusion ray actually hit.
