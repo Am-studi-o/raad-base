@@ -3,10 +3,13 @@ name: android
 # Builds an installable APK from the same tree the web build uses, and publishes it as a release
 # asset so it can be downloaded without a GitHub login (that is how the user receives builds).
 #
-# Debug-signed on purpose: the keystore is generated inside the run, so no secret has to live in the
-# repo or in a secret store. That makes the APK installable by sideloading; it is not a Play Store
-# upload key, and each build's signature differs, so installing a newer build over an older one needs
-# an uninstall first.
+# The APK is signed with a permanent keystore held in repository secrets, so a new build installs
+# over the previous one without an uninstall:
+#   RAAD_KEYSTORE_B64  the .keystore file, base64 (single line, no wrapping)
+#   RAAD_KEYSTORE_PASS its store and key password (PKCS12: the same for both)
+#   RAAD_KEYSTORE_ALIAS the key alias
+# If those secrets are absent the run falls back to a throwaway debug key and says so in the log;
+# that build only installs after uninstalling the old one.
 
 on:
   push:
@@ -62,45 +65,62 @@ jobs:
           ls ~/.local/share/godot/export_templates/${TEMPLATE_VERSION}/ | grep -i android
           ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --version
 
-      - name: Android signing key for this run
+      - name: Put the signing key in place
+        id: key
+        env:
+          KEYSTORE_B64: ${{ secrets.RAAD_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.RAAD_KEYSTORE_PASS }}
+          KEYSTORE_ALIAS: ${{ secrets.RAAD_KEYSTORE_ALIAS }}
         run: |
           set -euo pipefail
-          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
-            -keystore "$GITHUB_WORKSPACE/debug.keystore" -storepass android -dname "CN=Android Debug,O=Android,C=US" \
-            -validity 9999 -deststoretype pkcs12
-          ls -l "$GITHUB_WORKSPACE/debug.keystore"
+          KS="$RUNNER_TEMP/raad-release.keystore"
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS"
+            chmod 600 "$KS"
+            echo "keystore_bytes=$(stat -c%s "$KS")" >> "$GITHUB_OUTPUT"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "[RAAD-APK] signing with the permanent keystore ($(stat -c%s "$KS") bytes)"
+          else
+            keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
+              -keystore "$KS" -storepass android -dname "CN=Android Debug,O=Android,C=US" \
+              -validity 9999 -deststoretype pkcs12
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+            echo "[RAAD-APK] WARNING: no RAAD_KEYSTORE_B64 secret, this build uses a throwaway debug key"
+          fi
+          echo "path=$KS" >> "$GITHUB_OUTPUT"
 
       - name: Point Godot at the Android SDK and that key
+        env:
+          KEYSTORE_PASS: ${{ secrets.RAAD_KEYSTORE_PASS }}
+          KEYSTORE_ALIAS: ${{ secrets.RAAD_KEYSTORE_ALIAS }}
         run: |
           set -euo pipefail
           ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --headless --editor --quit >/dev/null 2>&1 || true
           SETTINGS=$(ls ~/.config/godot/editor_settings-*.tres | head -1)
-          echo "settings file: $SETTINGS"
-          python3 - "$SETTINGS" <<'PY'
-          import sys
-          path = sys.argv[1]
+          KS="${{ steps.key.outputs.path }}"
+          MODE="${{ steps.key.outputs.mode }}"
+          python3 - "$SETTINGS" "$KS" "$MODE" <<'PY'
+          import os, sys
+          path, ks, mode = sys.argv[1], sys.argv[2], sys.argv[3]
           text = open(path).read()
           want = {
               "export/android/android_sdk_path": '"/usr/local/lib/android/sdk"',
-              "export/android/java_sdk_path": '"/opt/hostedtoolcache/Java_Temurin-Hotspot_jdk"',
-              "export/android/debug_keystore": '"$GITHUB_WORKSPACE/debug.keystore"',
-              "export/android/debug_keystore_user": '"androiddebugkey"',
-              "export/android/debug_keystore_pass": '"android"',
           }
-          import os
-          want["export/android/debug_keystore"] = '"%s/debug.keystore"' % os.environ["GITHUB_WORKSPACE"]
-          lines = []
-          for k, v in want.items():
-              if k + "=" in text or k + " =" in text:
-                  continue
-              lines.append("%s = %s" % (k, v))
+          if mode == "release":
+              want["export/android/keystore"] = '"%s"' % ks
+              want["export/android/keystore_user"] = '"%s"' % os.environ.get("KEYSTORE_ALIAS", "")
+              want["export/android/keystore_pass"] = '"%s"' % os.environ.get("KEYSTORE_PASS", "")
+          else:
+              want["export/android/debug_keystore"] = '"%s"' % ks
+              want["export/android/debug_keystore_user"] = '"androiddebugkey"'
+              want["export/android/debug_keystore_pass"] = '"android"'
+          lines = [f"{k} = {v}" for k, v in want.items() if k + " =" not in text]
           if lines:
               text = text.replace("[resource]", "[resource]\n" + "\n".join(lines), 1)
           open(path, "w").write(text)
+          print("[RAAD-APK] editor settings updated:", ", ".join(sorted(want)))
           PY
-          grep -E "android_sdk_path|debug_keystore" "$SETTINGS" || true
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          ls /usr/local/lib/android/sdk 2>/dev/null | head -5 || true
+          grep -cE "android_sdk_path" "$SETTINGS"
 
       - name: Import assets
         run: |
@@ -108,18 +128,31 @@ jobs:
           ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --import 2>&1 | tail -3
 
       - name: Export the APK
+        env:
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ steps.key.outputs.path }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.RAAD_KEYSTORE_ALIAS }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.RAAD_KEYSTORE_PASS }}
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ steps.key.outputs.path }}
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: ${{ steps.key.outputs.mode == 'release' && secrets.RAAD_KEYSTORE_ALIAS || 'androiddebugkey' }}
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: ${{ steps.key.outputs.mode == 'release' && secrets.RAAD_KEYSTORE_PASS || 'android' }}
         run: |
           set -euo pipefail
           mkdir -p build/android
-          ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . --export-debug "Android" build/android/raad.apk 2>&1 | tail -20
+          MODE="${{ steps.key.outputs.mode }}"
+          if [ "$MODE" = "release" ]; then TARGET="--export-release"; else TARGET="--export-debug"; fi
+          ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path . $TARGET "Android" build/android/raad.apk 2>&1 | tail -20
           ls -l build/android
           test -f build/android/raad.apk
-          echo "[RAAD-APK] bytes=$(stat -c%s build/android/raad.apk) mb=$(( $(stat -c%s build/android/raad.apk) / 1048576 ))"
-          echo "### apk" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          echo "bytes=$(stat -c%s build/android/raad.apk)" >> "$GITHUB_STEP_SUMMARY"
-          echo "sha=$(sha256sum build/android/raad.apk | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          BYTES=$(stat -c%s build/android/raad.apk)
+          echo "[RAAD-APK] mode=$MODE bytes=$BYTES mb=$(( BYTES / 1048576 ))"
+          {
+            echo "### apk"
+            echo '```'
+            echo "mode=$MODE"
+            echo "bytes=$BYTES"
+            echo "sha256=$(sha256sum build/android/raad.apk | cut -d' ' -f1)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -136,4 +169,4 @@ jobs:
           gh release delete apk-latest --yes --cleanup-tag || true
           gh release create apk-latest "raad-${GITHUB_SHA::7}.apk" \
             --title "Raad APK ${GITHUB_SHA::7}" \
-            --notes "Debug-signed build of ${GITHUB_SHA}. Install it by opening the .apk on the phone; if an older Raad build is installed, uninstall it first (the signature changes each build)."
+            --notes "Build ${GITHUB_SHA}. Android 64-bit (arm64-v8a) only. Open the .apk on the phone to install; this build is signed with the same key as the previous one, so it installs over it."
