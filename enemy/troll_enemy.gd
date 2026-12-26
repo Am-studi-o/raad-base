@@ -1,0 +1,301 @@
+extends CharacterBody3D
+## A real creature: the Cave Troll model with its OWN 117-bone skeleton and its OWN eight clips
+## (idle, idle_break, walk, run, attack1, attack2, take_damage, death). Nothing here is a renamed
+## copy of another creature's animation set, and nothing is a reskinned mannequin.
+
+const MODEL := "res://assets/enemies/troll/troll.glb"
+
+## The model is a drop-in: swapping the creature means pointing this at another file, and the height,
+## the scale and the capsule are then measured from the model itself instead of being typed in for
+## the one troll we happened to ship first.
+@export var model_path : String = MODEL
+## Height in metres the finished creature should stand, measured from its own bounds.
+@export var target_height : float = 4.35
+## The capsule wraps the legs, not the shoulders: a shoulder-wide capsule keeps the body further from
+## the player than the sword can reach.
+@export var capsule_radius : float = 0.55
+
+## The troll stands 3.78 m. Stated here because the capsule is only 2.2 m, so the camera cannot
+## measure it from the collider: at arm's length the frame held the troll's legs and cut its head.
+@export var body_height : float = 3.78
+@export var stats : EnemyStats
+@export var detect_range : float = 12.0
+var _chasing := false
+@export var attack_range : float = 2.6
+## Where the troll plants its feet. Its own swing reaches attack_range + 0.6, but the hero's sword
+## reaches 2.2, so a troll that stops at attack_range stands outside the hero's reach and the fight
+## cannot happen in open ground. 2.0 keeps it inside the sword's reach with 20 cm to spare, and the
+## capsule is narrowed to the legs so physics allows it to get that close.
+const STOP_DISTANCE := 2.0
+@export var attack_cooldown : float = 1.8
+@export var move_speed : float = 1.6
+@export var turn_speed : float = 6.0
+@export var attack_damage : int = 12
+
+var health : int = 100
+var dead := false
+## One hit per swing: the second damage path in the same frame must be refused.
+var _hurt_lock_until := 0.0
+var _ap : AnimationPlayer
+var _player : Node3D
+var _cooldown := 0.0
+## The swing runs on numbered phases instead of a coroutine: an `await` that dies mid-way used to
+## leave `_attacking` stuck for ever, with the troll standing in front of the hero and never swinging.
+enum Phase { IDLE, WINDUP, RECOVER }
+var _phase := Phase.IDLE
+var _phase_until := 0.0
+var _phase_len := 1.0
+var _attacking := false
+## When the current attack began, so a swing whose coroutine died cannot lock the troll for ever.
+var _attacking_since := 0.0
+var _struck := false
+var _spawn : Vector3
+
+## The shipped troll is a pale, glossy grey that reads as plastic next to a moonlit stone wall. A
+## dark-souls enemy is dark, matte and half-lost in the light: the albedo is pulled toward a warm
+## dark grey, the roughness goes to 1 and the specular is switched off. The texture stays, so the
+## shape and the shading survive - only the brightness and the shine change.
+func _darken_materials(root: Node) -> void:
+	var changed := 0
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var src := mi.get_active_material(i)
+			## A surface with no material at all renders with the engine default and logs
+			## "Parameter material is null" every frame for every instance. It gets the same dark hide
+			## as the rest of the creature instead.
+			var m2: BaseMaterial3D = null
+			if src != null:
+				m2 = src.duplicate() as BaseMaterial3D
+			if m2 == null:
+				m2 = StandardMaterial3D.new()
+				m2.albedo_color = Color(0.30, 0.26, 0.22)
+				m2.roughness = 1.0
+				m2.metallic = 0.0
+			m2.albedo_color = m2.albedo_color * Color(0.40, 0.36, 0.32, 1.0)
+			m2.roughness = 1.0
+			m2.metallic = 0.0
+			m2.metallic_specular = 0.0
+			mi.set_surface_override_material(i, m2)
+			changed += 1
+	print("[TROLL] darkened %d surface(s)" % changed)
+
+
+## Measure the model once it is in the tree, then set the scale, the height the camera reads and the
+## capsule from those measurements. Typed-in numbers only ever matched the first model.
+func _fit_to_height(m: Node3D) -> void:
+	for i in 2:
+		await get_tree().process_frame
+	var aabb := AABB()
+	var first := true
+	for n in m.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var b: AABB = mi.global_transform * mi.get_aabb()
+		aabb = b if first else aabb.merge(b)
+		first = false
+	if first or aabb.size.y <= 0.001:
+		print("[TROLL] model bounds unreadable, keeping the typed-in scale")
+		return
+	## Sketchfab exports from Blender sometimes arrive Z-up: a model wider than it is tall is lying
+	## down, and is stood up before anything is measured.
+	if aabb.size.y < aabb.size.z:
+		m.rotation_degrees.x = -90.0
+		for i in 2:
+			await get_tree().process_frame
+		first = true
+		for n in m.find_children("*", "MeshInstance3D", true, false):
+			var mi2 := n as MeshInstance3D
+			if mi2.mesh == null:
+				continue
+			var b2: AABB = mi2.global_transform * mi2.get_aabb()
+			aabb = b2 if first else aabb.merge(b2)
+			first = false
+	var k := target_height / aabb.size.y
+	m.scale = m.scale * k
+	body_height = target_height
+	for i in 2:
+		await get_tree().process_frame
+	var cs := get_node_or_null("CollisionShape3D") as CollisionShape3D
+	var cap: CapsuleShape3D = null
+	if cs != null and cs.shape is CapsuleShape3D:
+		cap = cs.shape as CapsuleShape3D
+		cap.radius = capsule_radius
+		cap.height = maxf(target_height * 0.95, cap.radius * 2.0 + 0.1)
+		cs.position.y = cap.height * 0.5
+	print("[TROLL] model fitted: source_h=%.2f scale=%.4f height=%.2f capsule_r=%.2f capsule_h=%.2f" % [aabb.size.y, m.scale.y, target_height, cap.radius if cap != null else -1.0, cap.height if cap != null else -1.0])
+
+
+func _ready() -> void:
+	add_to_group("targets")
+	if stats != null:
+		health = stats.max_health
+		detect_range = stats.detect_range
+		attack_range = stats.attack_range
+		attack_cooldown = stats.attack_cooldown
+		move_speed = stats.move_speed
+		attack_damage = stats.damage_per_hit
+	var ps: PackedScene = load(model_path)
+	if ps != null:
+		var m := ps.instantiate() as Node3D
+		## The model is authored in its own units: its skeleton spans 159.6 of them, against 1.97 m for
+		## the hero, so it arrived 81 times too tall and filled the screen. 0.02 puts it at about 3.2 m,
+		## a head and a half over Raad, which is what a troll should be.
+		m.scale = Vector3.ONE * 0.02
+		add_child(m)
+		_fit_to_height(m)
+		_darken_materials(m)
+		_ap = m.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		if _ap != null:
+			print("[TROLL] clips=", _ap.get_animation_list())
+			_play("idle")
+		else:
+			print("[TROLL] no AnimationPlayer in the model")
+	else:
+		print("[TROLL] model missing")
+	_spawn = global_position
+	_player = get_tree().get_first_node_in_group("player") as Node3D
+	print("[TROLL] ready hp=", health, " detect=", detect_range, " attack_range=", attack_range)
+
+func _play(clip: String, blend: float = 0.15) -> void:
+	if _ap == null or not _ap.has_animation(clip):
+		return
+	if _ap.current_animation == clip:
+		return
+	_ap.play(clip, blend)
+
+func _physics_process(delta: float) -> void:
+	if dead:
+		return
+	_tick_attack()
+	## Watchdog: an attack that never came back (a coroutine that died mid-swing) used to leave the
+	## troll stuck in `_attacking` for ever, standing in front of the hero and never swinging again.
+	if _attacking and _phase == Phase.IDLE and Time.get_ticks_msec() / 1000.0 - _attacking_since > 3.0:
+		print("[TROLL] %s attack watchdog reset after %.1f s" % [name, Time.get_ticks_msec() / 1000.0 - _attacking_since])
+		_attacking = false
+	if not is_on_floor():
+		velocity.y -= 9.8 * delta
+	else:
+		velocity.y = 0.0
+	_cooldown = maxf(0.0, _cooldown - delta)
+	## The player can be a freed instance after a reload: a stale reference made the swing's own
+	## coroutine die on the first touch, which left the troll swinging at nothing and locked in
+	## `_attacking` until the watchdog.
+	if _player == null or not is_instance_valid(_player):
+		_player = get_tree().get_first_node_in_group("player") as Node3D
+	if _player != null and not _attacking:
+		var to := _player.global_position - global_position
+		to.y = 0.0
+		var d := to.length()
+		var now_chasing := d < detect_range
+		if now_chasing != _chasing:
+			_chasing = now_chasing
+			print("[TROLL] %s %s d=%.2f t=%d" % [name, ("ENGAGE" if now_chasing else "RELEASE"), d, Time.get_ticks_msec()])
+		if d < detect_range:
+			var want := atan2(-to.x, -to.z)
+			rotation.y = lerp_angle(rotation.y, want, clampf(turn_speed * delta, 0.0, 1.0))
+			if d > STOP_DISTANCE:
+				var dir := to.normalized()
+				velocity.x = dir.x * move_speed
+				velocity.z = dir.z * move_speed
+				_play("walk")
+			else:
+				velocity.x = 0.0
+				velocity.z = 0.0
+				_play("idle")
+				if _cooldown <= 0.0:
+					_start_attack()
+		else:
+			velocity.x = 0.0
+			velocity.z = 0.0
+			_play("idle")
+	move_and_slide()
+
+func _now() -> float:
+	return Time.get_ticks_msec() / 1000.0
+
+
+func _start_attack() -> void:
+	_struck = false
+	var clip := "attack1" if randf() < 0.6 else "attack2"
+	_play(clip, 0.08)
+	var len := 1.0
+	if _ap != null and _ap.has_animation(clip):
+		len = _ap.get_animation(clip).length
+	## The shipped troll clips are huge - attack1 is 15.0 s and attack2 17.3 s, several swings in one
+	## take. The swing is timed from the first part of the clip, not from its full length.
+	len = minf(len, 1.2)
+	_phase_len = len
+	_phase = Phase.WINDUP
+	_phase_until = _now() + len * 0.45
+	_attacking_since = _now()
+	_attacking = true
+	_cooldown = attack_cooldown
+	print("[TROLL] %s windup clip=%s len=%.2f" % [name, clip, len])
+
+
+## The phases advance on the clock, in the physics step, with nothing to await and nothing to lose.
+func _tick_attack() -> void:
+	if _phase == Phase.IDLE:
+		return
+	var now := _now()
+	if now < _phase_until:
+		return
+	if _phase == Phase.WINDUP:
+		print("[TROLL] %s strike phase: player=%s struck=%s d=%.2f" % [name, str(_player), str(_struck), (_player.global_position - global_position).length() if _player != null else -1.0])
+		_strike()
+		_phase = Phase.RECOVER
+		_phase_until = now + maxf(_phase_len * 0.55, 0.05)
+	else:
+		_phase = Phase.IDLE
+		_attacking = false
+
+
+func _strike() -> void:
+	if _player == null or _struck:
+		return
+	var to := _player.global_position - global_position
+	to.y = 0.0
+	if to.length() > attack_range + 0.6:
+		print("[TROLL] swing out of range d=", snappedf(to.length(), 0.01))
+		return
+	_struck = true
+	## The hero has no `take_damage` of his own: damage goes into his HealthSystem node, which is how
+	## the level and the HUD read it too. Calling a method that does not exist is why the troll's
+	## swing used to land on nothing at all.
+	var hs = _player.get("health_system")
+	if hs != null and hs.has_method("take_damage"):
+		print("[TROLL] t=%d hit player dmg=%d hp=%d" % [Time.get_ticks_msec(), attack_damage, int(hs.get("current_health"))])
+		hs.take_damage(attack_damage)
+	elif _player.has_method("take_damage"):
+		print("[TROLL] t=%d hit player dmg=%d" % [Time.get_ticks_msec(), attack_damage])
+		_player.take_damage(attack_damage)
+	else:
+		print("[TROLL] swing landed on a player with no health system")
+
+func hit(_by_who, _by_what) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if dead or now < _hurt_lock_until:
+		print("[TROLL] t=%d hit BLOCKED lock_left=%.3f" % [Time.get_ticks_msec(), _hurt_lock_until - now])
+		return
+	_hurt_lock_until = now + CombatConfig.HURT_LOCK
+	var dmg := 20
+	if _by_what != null and _by_what.get("power") != null:
+		dmg = int(_by_what.power)
+	health = maxi(0, health - dmg)
+	print("[TROLL] t=%d damage %d hp=%d" % [Time.get_ticks_msec(), dmg, health])
+	if health <= 0:
+		_die()
+	else:
+		_play("take_damage", 0.05)
+
+func _die() -> void:
+	dead = true
+	velocity = Vector3.ZERO
+	_play("death", 0.1)
+	set_process(false)
+	set_physics_process(false)
+	print("[TROLL] t=%d died" % Time.get_ticks_msec())

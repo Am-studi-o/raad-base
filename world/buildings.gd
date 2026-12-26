@@ -35,8 +35,10 @@ static func pbr(id: String, uv: Vector2) -> StandardMaterial3D:
 		m.roughness_texture = load(rough)
 	m.uv1_scale = Vector3(uv.x, uv.y, 1.0)
 	m.uv1_triplanar = false
-	m.roughness = 1.0
+	m.roughness = 0.72
 	m.metallic = 0.0
+	m.metallic_specular = 0.5
+	m.set_meta("raad_rough", 0.72)
 	m.albedo_color = NIGHT_TINT
 	_cache[key] = m
 	return m
@@ -63,9 +65,11 @@ static func pbr_world(id: String) -> StandardMaterial3D:
 	m.uv1_triplanar = true
 	m.uv1_world_triplanar = true
 	m.uv1_scale = Vector3(0.22, 0.22, 0.22)
-	m.roughness = 1.0
+	m.roughness = 0.72
 	m.metallic = 0.0
+	m.metallic_specular = 0.5
 	m.albedo_color = NIGHT_TINT
+	m.set_meta("raad_rough", 0.72)
 	m.set_meta("tex_id", id)
 	_cache[key] = m
 	return m
@@ -121,7 +125,18 @@ static func batch(root: Node3D) -> int:
 ## house, so the whole chunk is drawn every frame). The shadow budget in world/village_level.gd is
 ## what actually pays: 1151 draws / 884k triangles before, 562 / 385k after. The merge is kept here
 ## unused, as the record of the measurement, so nobody repeats it.
+## Batch mode. A castle is a hundred boxes in one material, and a hundred MeshInstance3D nodes is a
+## hundred draw calls in the colour pass and another hundred in the shadow pass. When a builder sets
+## _collect_mat, box() records the transform instead of making a node, and the builder flushes the
+## whole thing as one MultiMesh. Callers that use the returned node are untouched: the interception
+## only happens for the one material the builder nominated.
+static var _collect_mat: Material = null
+static var _collect: Array = []
+
 static func box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material, yaw := 0.0, tilt := Vector3.ZERO) -> MeshInstance3D:
+	if _collect_mat != null and mat == _collect_mat:
+		_collect.append([size, pos, yaw, tilt])
+		return null
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = size

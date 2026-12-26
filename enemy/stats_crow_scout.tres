@@ -1,0 +1,13 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://enemy/enemy_stats.gd" id="1_es"]
+
+[resource]
+script = ExtResource("1_es")
+display_name = "crow scout"
+max_health = 60
+damage_per_hit = 8
+move_speed = 3.4
+detect_range = 14.0
+attack_range = 2.0
+attack_cooldown = 1.4

@@ -72,6 +72,11 @@ func _build_arena() -> void:
 	enemy.name = "Enemy"
 	add_child(enemy)
 	enemy.global_position = Vector3(0.0, 0.2, 10.0)
+	## The game gives a freshly spawned enemy six seconds before it may notice anyone, so a player is
+	## not killed while still reading the screen. The harness tests detection itself, so it starts with
+	## that grace already served instead of waiting six seconds for it.
+	if "spawn_grace_ms" in enemy:
+		enemy.spawn_grace_ms = 0.0
 
 	# the camera the game would use: the player scene's own follow cam
 	var cam := player.get_node_or_null("FollowCam/Camera3D") as Camera3D
@@ -145,7 +150,11 @@ func _test_sword_damage() -> void:
 	enemy.set_physics_process(false)
 	_place(enemy, Vector3(0.0, 0.2, 0.0))
 	_place(player, Vector3(0.0, 0.2, -1.7))
-	player.rotation.y = atan2(enemy.global_position.x - player.global_position.x, enemy.global_position.z - player.global_position.z)
+	## The body faces -Z, so atan2(dx, dz) alone turns him 180 degrees away from the enemy and the
+	## swing cone finds nothing. look_at points his -Z at the target, which is what the cone uses.
+	var aim := Vector3(enemy.global_position.x, player.global_position.y, enemy.global_position.z)
+	if aim.distance_to(player.global_position) > 0.01:
+		player.look_at(aim, Vector3.UP)
 	await _wait(0.1)
 	player.attack()
 	await _wait(1.6)
@@ -166,7 +175,12 @@ func _test_hit_feedback() -> void:
 	var scale_right_after := Engine.time_scale
 	var skin : Node = enemy.get_node_or_null("mannyquin")
 	var flashing : bool = skin != null and skin.has_method("is_flashing") and bool(skin.call("is_flashing"))
-	await _wait(0.25)
+	## The knockback tween runs in game time, and a hit stop slows game time right at this moment, so
+	## a fixed wall-clock wait measures a push that is still in flight. Wait for the push to finish.
+	var waited := 0.0
+	while waited < 2.0 and bool(enemy.call("_knockback_running")):
+		await _wait(0.02)
+		waited += 0.02
 	var moved := before_pos.distance_to(enemy.global_position)
 	print("[COMBAT-TEST]   health %d -> %d, pushed %.3f m, time_scale %.3f, flashing %s" % [
 		before_health, health.current_health, moved, scale_right_after, str(flashing)])
@@ -186,10 +200,26 @@ func _test_enemy_bar() -> void:
 	enemy.set_physics_process(true)
 	_place(player, Vector3(0.0, 0.2, 0.0))
 	_place(enemy, Vector3(0.0, 0.2, 6.0))
+	## The follow camera lags behind the body it follows, and a bar is deliberately never drawn over
+	## a body that is behind the lens. On a software-rendered box at 2-3 fps the camera needs a moment
+	## to get round to the enemy, so wait for it instead of measuring mid-swing of the camera.
+	## A player looking at the enemy is the normal case; the camera then sits behind the hero and the
+	## enemy is in front of the lens.
+	## This check is about the bar, not about the camera: put the lens where a player standing behind
+	## the hero would have it, looking at the enemy, so the only thing under test is the bar itself.
+	var cam2 := get_viewport().get_camera_3d()
+	if cam2 != null:
+		cam2.global_position = player.global_position + Vector3(0.0, 2.4, -3.2)
+		cam2.look_at(enemy.global_position + Vector3(0.0, 1.2, 0.0), Vector3.UP)
+		cam2.make_current()
 	await _wait(0.2)
+	await _wait(0.2)
+	print("[BARTEST] bar=%s visible=%s mode=%d timer=%.2f parent_vis=%s" % [str(bar), str(bar.visible) if bar else "null", health._bar_mode, (health.show_timer.time_left if health.show_timer else -1.0), str(bar.get_parent().visible) if bar and bar.get_parent() else "?"])
 	var near_visible := bar != null and bar.visible
 	_place(player, Vector3(0.0, 0.2, 0.0))
 	_place(enemy, Vector3(0.0, 0.2, 30.0))
+	if health.show_timer != null:
+		health.show_timer.start()
 	await _wait(0.2)
 	var far_visible := bar != null and bar.visible
 	_check(near_visible, "the bar is up while the hero is inside the detection radius")
