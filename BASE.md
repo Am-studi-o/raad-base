@@ -3,7 +3,7 @@
 This repo is the Cat's Godot 4 Souls-Like Template (v2.0, Unlicense) stripped down to a
 playable skeleton: all gameplay code kept, all of the template's own art/audio replaced with
 placeholders. Godot **4.8-stable**. Open `project.godot`; main scene is
-`demo_level/world_castle.tscn`.
+`demo_level/village.tscn`.
 
 ## Where things live
 
@@ -23,7 +23,7 @@ placeholders. Godot **4.8-stable**. Open `project.godot`; main scene is
 | Global SFX helper | `audio/SoundFXSystem.gd` |
 | UI (health bar, item slot, control card, death card) | `ui/` |
 | Touch overlay (mobile) | `ui/touch_controls.gd` (autoload `TouchControls`) |
-| Demo level (placeholder art) | `demo_level/world_castle.tscn` |
+| Demo level (placeholder art) | `demo_level/village.tscn` |
 
 ## How the animation library is wired
 
@@ -113,7 +113,7 @@ Sizes measured from a fresh clone of this repo:
   only so the 121 clips have a valid `GeneralSkeleton` to play on. **Swap for the Raad hero.**
 - Every PNG in `assets/` and `demo_level/gridmap/` is a 64x64 flat colour swatch.
 - Every file in `audio/` is 0.05 s of silence with the original filename (references intact).
-- `demo_level/world_castle.tscn` — the template's Kenney castle, untextured.
+- `demo_level/village.tscn` — the template's Kenney castle, untextured.
 - `ui/panel-border-027.png` — old UI frame.
 
 ## Known gaps

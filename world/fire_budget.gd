@@ -50,10 +50,15 @@ func _process(_delta: float) -> void:
 		if camera == null:
 			return
 	var here := camera.global_position
-	var sorted := RaadFire.all.duplicate()
+	## A fire that belonged to a level that has since been freed stays in the static list, and the
+	## sort used to reach for its global_position every frame - a stream of errors on any scene
+	## change. Prune first, then sort what is still alive.
+	var sorted: Array = []
+	for f0 in RaadFire.all:
+		if is_instance_valid(f0):
+			sorted.append(f0)
+	RaadFire.all.assign(sorted)
 	sorted.sort_custom(func(a, b): return a.global_position.distance_to(here) < b.global_position.distance_to(here))
 	for i in sorted.size():
 		var f: RaadFire = sorted[i]
-		if not is_instance_valid(f):
-			continue
 		f.set_burning(i < limit)

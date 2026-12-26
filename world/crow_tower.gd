@@ -1,0 +1,461 @@
+extends Node3D
+## المرحلة ٢ — برج الغربان. The stage-2 environment, built as its own stage so it can be judged on
+## its own before it is joined to stage 1: a stone courtyard under a crow tower, an approach road, a
+## stair to the door, patrol markers the enemy army will use, and four braziers for the only warm
+## light. No combat numbers live here - this stage builds ground, architecture and paths.
+
+const PBR_SET_GROUND := "cobblestone_floor_04"
+const PBR_SET_WALL := "castle_wall_slates"
+const PBR_SET_PATH := "cobblestone_floor_04"
+const PLAYER_SCENE := preload("res://player/player_charbody3d.tscn")
+const CROW_UNITS := preload("res://enemy/crow_units.gd")
+const VILLAGE_SCENE := "res://demo_level/village.tscn"
+var player: Node3D
+## Same sky shader the village uses, so both stages paint the same night.
+const SKY_SHADER := """
+shader_type sky;
+uniform vec3 top_col;
+uniform vec3 horizon_col;
+uniform float horizon_at;
+uniform vec3 moon_dir;
+uniform float moon_size;
+float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void sky() {
+	float y = EYEDIR.y;
+	float t = clamp((y + horizon_at) / (1.0 + horizon_at), 0.0, 1.0);
+	vec3 base = mix(horizon_col, top_col, t);
+	// Stars: a stable hash on the direction, only above the horizon, and never in the moon's glow.
+	vec3 d = normalize(EYEDIR);
+	vec2 g = floor(d.xz * 220.0 / max(d.y + 0.35, 0.05));
+	float star = step(0.9965, h21(g)) * smoothstep(0.02, 0.25, d.y);
+	base += vec3(star) * vec3(0.75, 0.80, 0.95);
+	float md = distance(d, normalize(moon_dir));
+	float disc = smoothstep(moon_size, moon_size * 0.82, md);
+	float halo = smoothstep(moon_size * 3.2, moon_size, md) * 0.35;
+	base += vec3(0.85, 0.89, 1.0) * disc * 2.2;
+	base += vec3(0.45, 0.52, 0.75) * halo;
+	COLOR = base;
+}
+"""
+
+var _log: Array[String] = []
+var _sky: MeshInstance3D
+var _returning := false
+var _hb := 0
+
+
+func _ready() -> void:
+	_lighting()
+	_build()
+	var budget := RaadFireBudget.new()
+	budget.name = "FireBudget"
+	add_child(budget)
+	if _arg("--stage") != "":
+		_stage_camera()
+		for c in get_tree().root.get_children():
+			if c is CanvasLayer or c is Control:
+				(c as CanvasItem).visible = false
+	else:
+		_spawn_player()
+		_return_portal()
+	var shot := _arg("--shot")
+	if shot != "":
+		await get_tree().create_timer(1.0).timeout
+		var img := get_viewport().get_texture().get_image()
+		var err := img.save_png(shot)
+		print("[TOWER] shot=%s err=%d size=%dx%d" % [shot, err, img.get_width(), img.get_height()])
+		get_tree().quit(0 if err == OK else 1)
+		return
+	if _arg("--hold") != "":
+		await get_tree().create_timer(float(_arg("--hold"))).timeout
+		get_tree().quit()
+	for l in _log:
+		print("[TOWER] ", l)
+
+
+## The stage is playable, not a diorama: the hero arrives on the approach road with his own camera,
+## and the road's far end is the way back to the village.
+func _spawn_player() -> void:
+	player = PLAYER_SCENE.instantiate()
+	player.name = "Player"
+	add_child(player)
+	player.global_position = Vector3(0.0, 0.4, 42.0)
+	player.rotation.y = PI
+	var arm := player.find_child("FollowCam", true, false)
+	if arm is Node3D:
+		(arm as Node3D).rotation.y = PI
+	print("[TOWER] player spawned at ", player.global_position)
+
+
+func _return_portal() -> void:
+	var area := Area3D.new()
+	area.name = "ReturnPortal"
+	area.collision_layer = 0
+	area.collision_mask = 2
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(14.0, 4.0, 4.0)
+	cs.shape = box
+	area.add_child(cs)
+	add_child(area)
+	area.global_position = Vector3(0.0, 2.0, 46.5)
+	area.body_entered.connect(_on_return)
+	area.monitoring = true
+	print("[TOWER] return portal at ", area.global_position)
+	if _arg("--portaltest") != "":
+		## Round-trip proof: after the gate has delivered the player here, walk him onto the return
+		## portal so one command proves both directions.
+		await get_tree().create_timer(1.2).timeout
+		if is_instance_valid(player):
+			player.global_position = Vector3(0.0, 0.4, 46.5)
+			print("[TOWER] test: player on the return portal at ", player.global_position)
+
+
+## The way back is a distance check, not an Area3D: an area only reports a body that moves into it,
+## and the hero can arrive on this spot by a teleport (or by a scene change that places him there),
+## which the area never sees. Five metres of the road's end is the gate.
+func _process(_delta: float) -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	## The village clamps the hero to its own map (z max 48), so the way back has to sit inside that
+	## clamp: the road's south end at 46.5 is reachable, and 60 was not.
+	if player.global_position.distance_to(Vector3(0.0, player.global_position.y, 46.5)) < 2.5:
+		if not _returning:
+			_returning = true
+			_on_return(player)
+
+
+func _on_return(body: Node3D) -> void:
+	print("[TOWER] return area touched by ", body.name, " is_player=", body == player)
+	if body != player or player == null:
+		return
+	print("[TOWER] player crossed back to the village")
+	## The flag lives on the village's script as a static var, so it survives the scene change and
+	## puts the hero back at the gate. A PackedScene has no such property; the script does.
+	var vs: GDScript = load("res://world/village_level.gd")
+	vs.enter_from_tower = true
+	get_tree().change_scene_to_file(VILLAGE_SCENE)
+
+
+func _stage_camera() -> void:
+	var cam := Camera3D.new()
+	cam.name = "StageCam"
+	cam.fov = 55.0
+	add_child(cam)
+	if _arg("--armyshot") != "":
+		cam.global_position = Vector3(0.0, 2.9, 17.8)
+		cam.fov = 58.0
+		cam.look_at(Vector3(0.0, 4.6, 6.0), Vector3.UP)
+		## A showcase key so four bodies of one model read apart in a dark courtyard; it exists
+		## only for this capture, not in the level.
+		var key := DirectionalLight3D.new()
+		key.light_energy = 0.42
+		key.light_color = Color(1.0, 0.94, 0.86)
+		key.rotation_degrees = Vector3(-36.0, 168.0, 0.0)
+		key.shadow_enabled = false
+		add_child(key)
+		var fill := DirectionalLight3D.new()
+		fill.light_energy = 0.30
+		fill.light_color = Color(0.62, 0.72, 1.0)
+		fill.rotation_degrees = Vector3(-28.0, -128.0, 0.0)
+		add_child(fill)
+	else:
+		cam.global_position = Vector3(23.0, 8.5, 33.0)
+		cam.look_at(Vector3(0.0, 12.5, 0.0), Vector3.UP)
+	cam.make_current()
+
+
+func _arg(name: String) -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with(name + "="):
+			return a.substr(name.length() + 1)
+		if a == name:
+			return "1"
+	return ""
+
+
+## The village's own night, value for value: the same sky gradient, the same cold moon at the same
+## energy, the same ambient and fog. A second stage that is lit differently reads as a different
+## game, and the two are meant to be walked through one gate.
+const SKY_BACK_TOP := Color(0.0450, 0.0980, 0.1700)
+const SKY_BACK_HORIZON := Color(0.1360, 0.1610, 0.2420)
+const SKY_BACK_HAZE := Color(0.1500, 0.1780, 0.2650)
+
+
+func _lighting() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sh := Shader.new()
+	sh.code = SKY_SHADER
+	var sm := ShaderMaterial.new()
+	sm.shader = sh
+	sm.set_shader_parameter("top_col", Vector3(SKY_BACK_TOP.r, SKY_BACK_TOP.g, SKY_BACK_TOP.b))
+	sm.set_shader_parameter("horizon_col", Vector3(SKY_BACK_HORIZON.r, SKY_BACK_HORIZON.g, SKY_BACK_HORIZON.b))
+	sm.set_shader_parameter("horizon_at", 0.35)
+	sm.set_shader_parameter("moon_dir", Vector3(-0.30, 0.42, -0.86))
+	sm.set_shader_parameter("moon_size", 0.030)
+	sky.sky_material = sm
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.24, 0.31, 0.48)
+	env.ambient_light_energy = 0.35
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.80
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.20
+	env.adjustment_saturation = 0.72
+	env.glow_enabled = true
+	env.glow_intensity = 0.30
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 0.90
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_light_color = Color(0.115, 0.132, 0.175)
+	env.fog_sky_affect = 0.0
+	env.fog_depth_begin = 15.0
+	env.fog_depth_end = 70.0
+	env.fog_depth_curve = 1.7
+	env.fog_density = 0.016
+	var we := WorldEnvironment.new()
+	we.name = "WorldEnvironment"
+	we.environment = env
+	add_child(we)
+	var moon := DirectionalLight3D.new()
+	moon.name = "Moon"
+	moon.light_color = Color(0.60, 0.68, 0.92)
+	moon.light_energy = 1.25
+	moon.rotation_degrees = Vector3(-50.0, -30.0, 0.0)
+	moon.shadow_enabled = true
+	moon.shadow_blur = 1.6
+	moon.shadow_bias = 0.04
+	moon.directional_shadow_max_distance = 80.0
+	add_child(moon)
+	_log.append("lighting = village night (moon 1.25 cold, ambient 0.35, fog 15..70)")
+
+
+## The visible sky is a gradient quad in front of the world, exactly as the village builds it: the
+## Environment sky alone left the frame with a flat colour band instead of a horizon.
+func _sky_backdrop() -> void:
+	var grad := Gradient.new()
+	grad.set_color(0, SKY_BACK_HORIZON)
+	grad.set_color(1, SKY_BACK_TOP)
+	grad.add_point(0.50, SKY_BACK_HORIZON)
+	grad.add_point(0.56, SKY_BACK_HAZE)
+	grad.add_point(0.75, SKY_BACK_TOP)
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.width = 8
+	tex.height = 512
+	tex.fill_from = Vector2(0.0, 1.0)
+	tex.fill_to = Vector2(0.0, 0.0)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_texture = tex
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.disable_receive_shadows = true
+	var q := QuadMesh.new()
+	q.size = Vector2(700.0, 268.0)
+	_sky = MeshInstance3D.new()
+	_sky.name = "SkyBackdrop"
+	_sky.mesh = q
+	_sky.material_override = m
+	_sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sky.extra_cull_margin = 2000.0
+	add_child(_sky)
+
+
+func _mat(set_name: String) -> Material:
+	var m: Material = load("res://world/village.gd").pbr_shader_mat(set_name)
+	return m
+
+
+## The PBR sets tile in world space, so the tile size has to be chosen for the object: at the set's
+## own default the 26 m tower and the 6 m walls came out as fine speckle instead of courses of stone.
+func _mat_tiled(set_name: String, tile: float, tint := 0.55, rough_low := 0.78) -> ShaderMaterial:
+	var base := _mat(set_name) as ShaderMaterial
+	if base == null:
+		return null
+	var m := base.duplicate() as ShaderMaterial
+	m.set_shader_parameter("tile_scale", tile)
+	## Night stone is not white stone: the tint brings the albedo down to the village's own range and
+	## the roughness floor stops the moonlight turning the walls into a specular sheet.
+	m.set_shader_parameter("tint", Color(tint, tint, tint, 1.0))
+	m.set_shader_parameter("rough_low", rough_low)
+	m.set_shader_parameter("rough_high", 1.0)
+	return m
+
+
+func _box(nm: String, size: Vector3, pos: Vector3, mat: Material, yaw := 0.0, collide := true) -> Node3D:
+	var body := StaticBody3D.new() if collide else Node3D.new()
+	body.name = nm
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	body.add_child(mi)
+	if collide:
+		var cs := CollisionShape3D.new()
+		var sh := BoxShape3D.new()
+		sh.size = size
+		cs.shape = sh
+		body.add_child(cs)
+	add_child(body)
+	body.position = pos
+	body.rotation.y = yaw
+	return body
+
+
+func _build() -> void:
+	## Ground: one plane, textured with the same cobble set the village streets use, so the stage
+	## belongs to the same world rather than sitting on a grey sheet.
+	var ground := MeshInstance3D.new()
+	ground.name = "Ground"
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(160.0, 160.0)
+	ground.mesh = pm
+	var gm := _mat(PBR_SET_GROUND) as ShaderMaterial
+	if gm != null:
+		## The set's default tiling repeats every few centimetres across a 160 m plane, which at this
+		## distance is pure noise. Wide enough that one tile covers a few paces of courtyard.
+		var g2 := gm.duplicate() as ShaderMaterial
+		g2.set_shader_parameter("tile_scale", 0.035)
+		g2.set_shader_parameter("tint", Color(0.62, 0.62, 0.64, 1.0))
+		g2.set_shader_parameter("rough_low", 0.80)
+		g2.set_shader_parameter("rough_high", 1.0)
+		ground.material_override = g2
+	else:
+		ground.material_override = gm
+	## A plane whose texture repeats on the world axes reads as a checkerboard. A few degrees of
+	## rotation breaks the alignment, and the bigger tile keeps the repeat out of sight range.
+	ground.rotation.y = deg_to_rad(13.0)
+	add_child(ground)
+	var gb := StaticBody3D.new()
+	var gcs := CollisionShape3D.new()
+	var gsh := BoxShape3D.new()
+	gsh.size = Vector3(160.0, 0.4, 160.0)
+	gcs.shape = gsh
+	gb.add_child(gcs)
+	add_child(gb)
+	gb.position = Vector3(0.0, -0.2, 0.0)
+	_log.append("ground 160x160 cobble")
+
+	var wall := _mat_tiled(PBR_SET_WALL, 0.075, 0.50, 0.92)
+	## Courtyard: 34 m across, 6 m high walls with a 8 m gate on the south side. The gate is a gap,
+	## not a door: the approach has to read from the road before anything else.
+	_box("WallN", Vector3(34.0, 6.0, 1.2), Vector3(0.0, 3.0, -17.0), wall)
+	_box("WallE", Vector3(1.2, 6.0, 34.0), Vector3(17.0, 3.0, 0.0), wall)
+	_box("WallW", Vector3(1.2, 6.0, 34.0), Vector3(-17.0, 3.0, 0.0), wall)
+	_box("WallS_L", Vector3(13.0, 6.0, 1.2), Vector3(-10.5, 3.0, 17.0), wall)
+	_box("WallS_R", Vector3(13.0, 6.0, 1.2), Vector3(10.5, 3.0, 17.0), wall)
+	## Battlement teeth, so the wall is a castle wall and not a fence.
+	var teeth := 0
+	for i in 12:
+		var x := -16.0 + 2.9 * float(i)
+		_box("ToothN%d" % i, Vector3(1.4, 1.2, 1.4), Vector3(x, 6.6, -17.0), wall, 0.0, false)
+		teeth += 1
+	_log.append("walls 34x34 h6 gate 8 teeth=%d" % teeth)
+
+	## The tower itself: the round tower from the fantasy kit, fitted by height so the courtyard is
+	## proportioned to it rather than to whatever the file was authored at.
+	var tower_scene := load("res://assets/fantasy/round_tower.glb") as PackedScene
+	if tower_scene != null:
+		var t := tower_scene.instantiate() as Node3D
+		add_child(t)
+		var ab := _aabb(t)
+		var h: float = ab.size.y
+		var s: float = 26.0 / maxf(h, 0.001)
+		t.scale = Vector3(s, s, s)
+		var ab2 := _aabb(t)
+		t.position = Vector3(0.0, -ab2.position.y, 0.0)
+		## The file's own material is a dark navy that reads as one black mass under a night moon.
+		## It is re-dressed in the village's stone so the tower is built from the same rock as the
+		## walls it stands in, and the courses, the corbels and the door surround all show.
+		var stone := _mat_tiled(PBR_SET_WALL, 0.075, 0.52, 0.92)
+		var dressed := 0
+		var st: Array = [t]
+		while not st.is_empty():
+			var n: Node = st.pop_back()
+			for c in n.get_children():
+				st.append(c)
+			var mi := n as MeshInstance3D
+			if mi == null or mi.mesh == null:
+				continue
+			for si in mi.mesh.get_surface_count():
+				mi.set_surface_override_material(si, stone)
+				dressed += 1
+		_log.append("tower raw_h=%.2f scale=%.4f fitted=%.1f stone_surfaces=%d" % [h, s, ab2.size.y, dressed])
+	else:
+		_log.append("tower MISSING round_tower.glb")
+
+	## Approach road: from the south edge of the map to the gate, then a stair up to the tower door.
+	var path_mat := _mat_tiled(PBR_SET_PATH, 0.67, 0.62, 0.80)
+	_box("Road", Vector3(8.0, 0.12, 46.0), Vector3(0.0, 0.02, 40.0), path_mat, 13.0, false)
+	var court_mat := _mat_tiled(PBR_SET_PATH, 0.67, 0.62, 0.80)
+	_box("Court", Vector3(26.0, 0.10, 26.0), Vector3(0.0, 0.03, 0.0), court_mat, 13.0, false)
+	var steps := 10
+	for i in steps:
+		var y := 0.28 * float(i + 1)
+		_box("Step%d" % i, Vector3(9.0, 0.28, 1.1), Vector3(0.0, y * 0.5, 12.5 - 1.1 * float(i)), wall)
+	_log.append("road 8x46 court 26 steps=%d" % steps)
+
+	## Patrol markers: the path the crow army will walk. They are markers only - this stage owns
+	## ground and routes, the enemy army owns bodies and combat.
+	var patrol := Node3D.new()
+	patrol.name = "Patrol"
+	add_child(patrol)
+	var ring := 12.0
+	for i in 8:
+		var a := TAU * float(i) / 8.0
+		var mk := Marker3D.new()
+		mk.name = "Patrol%02d" % i
+		mk.position = Vector3(cos(a) * ring, 0.1, sin(a) * ring)
+		patrol.add_child(mk)
+	_log.append("patrol markers=8 ring=%.0f" % ring)
+	## The army on those paths: the four crow units, one per quarter of the ring, so the courtyard is
+	## held rather than empty.
+	if _arg("--army") != "":
+		var army := Node3D.new()
+		army.name = "CrowArmy"
+		add_child(army)
+		## A lineup for the capture: the four stand in a shallow arc facing the camera with the tower
+		## behind them, because at the distance that fits a 26 m tower four 2 m bodies are specks.
+		var lineup := _arg("--lineup") != ""
+		var spots := [Vector3(-4.2, 0.1, 11.0), Vector3(-1.4, 0.1, 12.4), Vector3(1.4, 0.1, 12.4), Vector3(4.2, 0.1, 11.0)]
+		for i in 4:
+			var a2 := TAU * float(i) / 4.0
+			var p2 := Vector3(cos(a2) * 11.0, 0.1, sin(a2) * 11.0)
+			if lineup:
+				p2 = spots[i]
+			CROW_UNITS.spawn(army, i, p2, 0.0 if lineup else a2 + PI)
+		_log.append("army units=4")
+
+	## Four braziers: the only warm light, one at each courtyard corner, so the tower reads as held
+	## rather than abandoned.
+	var fires := 0
+	for p in [Vector3(-14.0, 1.4, -14.0), Vector3(14.0, 1.4, -14.0), Vector3(-5.6, 1.4, 15.4), Vector3(5.6, 1.4, 15.4)]:
+		var stand := _box("Brazier%d" % fires, Vector3(0.8, 1.4, 0.8), Vector3(p.x, 0.7, p.z), wall, 0.0, false)
+		RaadFire.spawn(self, p, 1.0)
+		fires += 1
+	_log.append("braziers=%d" % fires)
+
+
+func _aabb(root: Node3D) -> AABB:
+	var out := AABB()
+	var first := true
+	var stack: Array = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var b: AABB = mi.global_transform * mi.mesh.get_aabb() if mi.is_inside_tree() else mi.mesh.get_aabb()
+		if first:
+			out = b
+			first = false
+		else:
+			out = out.merge(b)
+	return out

@@ -30,6 +30,7 @@ func build() -> Dictionary:
 		_scatter_grass()
 	if only != "grass":
 		_scatter_brush()
+	_build_cliffs()
 	return {"water": water, "grass": grass_count, "shrubs": shrub_count, "trees": tree_count, "rocks": rock_count}
 
 
@@ -129,6 +130,73 @@ func _mesh(path: String) -> Mesh:
 
 ## Instances are scaled to a real world height, measured from the mesh, so a kit that arrives in
 ## centimetres and one that arrives in metres both land at the size the field needs.
+## Cliffs: the level had no edge. The village and the castle stand on ground that simply stops, so
+## from any high angle the world reads as a diorama on a table. These are the village's own
+## rock_medium boulders, scaled to 6-13 m and packed along the rim, so the edge of the map is a rock
+## face instead of a line where the grass ends. No new asset, no new material family: the same mesh
+## the rubble is made of. A collider per cluster stops the player walking off the world.
+func _build_cliffs() -> int:
+	var boulder := _mesh("res://assets/nature/rock_medium.obj")
+	if boulder == null:
+		return 0
+	var rmat := StandardMaterial3D.new()
+	var cliff_lift := 0.50
+	if OS.get_environment("RAAD_CLIFF_LIFT") != "":
+		cliff_lift = float(OS.get_environment("RAAD_CLIFF_LIFT"))
+	## Less saturated as well as darker: the eye reads saturation as proximity, and a blue-grey rim
+	## pulled the castle back. The three channels are brought close together so the rim reads as
+	## distant rock, not as a lit object behind the hero.
+	rmat.albedo_color = Color(minf(0.175 * cliff_lift, 1.0), minf(0.178 * cliff_lift, 1.0), minf(0.190 * cliff_lift, 1.0))
+	rmat.roughness = 0.95
+	rmat.metallic = 0.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261225
+	var spots: Array = []
+	## Two staggered rows per rim, so the face has depth and no gap you can see the void through.
+	for side in [-1.0, 1.0]:
+		var z: float = 20.0 + side * 64.0
+		var row := 0
+		while row < 2:
+			var x := -70.0
+			while x < 160.0:
+				spots.append(Vector3(x + rng.randf_range(-2.5, 2.5),
+					rng.randf_range(-1.0, 1.5) - float(row) * 1.2,
+					z + side * float(row) * 4.5 + rng.randf_range(-2.0, 2.0)))
+				x += rng.randf_range(7.0, 10.0)
+			row += 1
+	for side in [-1.0, 1.0]:
+		var xx: float = 40.0 + side * 122.0
+		var row2 := 0
+		while row2 < 2:
+			var zz := -46.0
+			while zz < 88.0:
+				spots.append(Vector3(xx + side * float(row2) * 4.5 + rng.randf_range(-2.0, 2.0),
+					rng.randf_range(-1.0, 1.5) - float(row2) * 1.2,
+					zz + rng.randf_range(-2.5, 2.5)))
+				zz += rng.randf_range(7.0, 10.0)
+			row2 += 1
+	_multimesh_h(boulder, rmat, spots, 6.0, 13.0, "cliff", GROUND_LAYER)
+	## One collider box per cliff mass, at the size the mesh is actually drawn.
+	var col := 0
+	var src := maxf(0.001, boulder.get_aabb().size.y)
+	var rng2 := RandomNumberGenerator.new()
+	rng2.seed = 20261222
+	for p in spots:
+		var h := rng2.randf_range(6.0, 13.0)
+		var body := StaticBody3D.new()
+		body.name = "CliffBody_%d" % col
+		var shape := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(h * 1.1, h, h * 1.1)
+		shape.shape = box
+		shape.position = p + Vector3(0.0, h * 0.35, 0.0)
+		body.add_child(shape)
+		add_child(body)
+		col += 1
+	print("[CLIFFS] rocks=%d colliders=%d scale=6-13m mesh=rock_medium" % [spots.size(), col])
+	return spots.size()
+
+
 func _multimesh_h(mesh: Mesh, mat: Material, spots: Array, h_min: float, h_max: float, label: String = "", layer: int = 1) -> void:
 	if mesh == null or spots.is_empty():
 		return
