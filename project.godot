@@ -14,7 +14,7 @@ config/name="CatsGodot4SoulsTemplate-Root"
 config/version="2.0.0"
 run/main_scene="res://ui/title.tscn"
 config/features=PackedStringArray("4.2", "GL Compatibility")
-config/icon="res://icon.png"
+config/icon="res://assets/icon/icon_192.png"
 
 [audio]
 
