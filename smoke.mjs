@@ -10,10 +10,21 @@ const URL = process.env.SMOKE_URL || 'https://am-studi-o.github.io/raad-base/';
 const LEVEL_URL = URL + (URL.includes('?') ? '&' : '?') + 'skip_title=1';
 const DARK_LIMIT = Number(process.env.SMOKE_DARK_LIMIT || '0.90');
 const errors = [];
+// Godot prints its WARNINGs through console.error in the web build, so counting every console.error
+// as a failure made four "Bone index -1" warnings from the placeholder enemy rig read as errors.
+// Warnings are collected and reported; only ERROR lines fail the run.
+const warnings = [];
 const camLines = [];
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); if (m.text().includes('[CAM]')) camLines.push(m.text()); });
+page.on('console', m => {
+  if (m.type() === 'error') {
+    const t = m.text();
+    if (t.includes('WARNING:') || t.trimStart().startsWith('at:')) warnings.push(t);
+    else errors.push('console: ' + t);
+  }
+  if (m.text().includes('[CAM]')) camLines.push(m.text());
+});
 page.on('pageerror', e => errors.push('pageerror: ' + (e && e.message ? e.message : String(e))));
 
 const shot = async (path) => {
@@ -110,6 +121,7 @@ const lines = [
   `sha: ${(process.env.GITHUB_SHA || '').slice(0, 7)}`,
   `url: ${LEVEL_URL}`,
   `console/page errors: ${errors.length}`,
+  `godot warnings: ${warnings.length} (reported, not enforced)`,
   `browser rejections: ${rejections.length} (reported, not enforced)`,
   `dark pixels: ${(dark * 100).toFixed(1)}% (limit ${(DARK_LIMIT * 100).toFixed(0)}%, reported)`,
   `frame ms: ${frameMs > 0 ? frameMs.toFixed(2) : 'n/a'} (headless server Chrome, not a phone)`,
@@ -117,6 +129,7 @@ const lines = [
   ...camLines.slice(-4)
 ];
 for (const e of errors.slice(0, 40)) lines.push('  ' + e);
+for (const w of warnings.slice(0, 6)) lines.push('  warning: ' + w);
 for (const e of rejections.slice(0, 10)) lines.push('  rejection: ' + e);
 const summary = lines.join('\n');
 console.log(summary);

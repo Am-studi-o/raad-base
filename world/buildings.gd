@@ -98,9 +98,9 @@ static func batch(root: Node3D) -> int:
 		(groups[id] as Array).append(xf)
 		victims.append(mi)
 	for v in victims:
-		var par: Node = v.get_parent()
-		if par != null:
-			par.remove_child(v)
+		## queue_free() already detaches the node at the end of the frame; removing it here as well
+		## called remove_child() while the level was still adding children, which Godot rejects with
+		## "Parent node is busy adding/removing children".
 		v.queue_free()
 	for id in groups.keys():
 		var arr: Array = groups[id]
