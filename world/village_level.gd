@@ -448,10 +448,10 @@ func _vary_wall_values() -> void:
 			src = mm.mesh.surface_get_material(0)
 		var shm := src as ShaderMaterial
 		if shm != null:
+			_mm_enable_colors(mm)
 			## The batched walls are drawn by the single-axis PBR shader: one material for the whole
 			## village, so per-panel value has to arrive per instance. The shader now multiplies
 			## COLOR into the albedo, and this writes a deterministic 0.90-1.10 into each instance.
-			mm.use_colors = true
 			for i in mm.instance_count:
 				var t2 := mm.get_instance_transform(i)
 				var h2 := int(abs(t2.origin.x * 7919.0 + t2.origin.z * 104729.0))
@@ -478,7 +478,7 @@ func _vary_wall_values() -> void:
 			continue
 		dup2.vertex_color_use_as_albedo = true
 		mmi.material_override = dup2
-		mm.use_colors = true
+		_mm_enable_colors(mm)
 		for i in mm.instance_count:
 			var t := mm.get_instance_transform(i)
 			var hh := int(abs(t.origin.x * 7919.0 + t.origin.z * 104729.0))
@@ -3084,6 +3084,21 @@ func _frame_shot(path: String, frames: int) -> void:
 	get_viewport().get_texture().get_image().save_png(path)
 	print("[SHOT] wrote ", path)
 
+
+## Godot refuses to change `use_colors` while the multimesh holds instances, and the batch is already
+## populated by the time this runs: setting the flag then failed, every set_instance_color() after it
+## errored (1040 console errors in one web run), and the tint was never applied. Empty it, flip the
+## flag, restore the count, and the transforms follow below.
+func _mm_enable_colors(mm: MultiMesh) -> void:
+	var n := mm.instance_count
+	var keep: Array[Transform3D] = []
+	for i in n:
+		keep.append(mm.get_instance_transform(i))
+	mm.instance_count = 0
+	mm.use_colors = true
+	mm.instance_count = n
+	for i in n:
+		mm.set_instance_transform(i, keep[i])
 
 func _apply_batching() -> void:
 	if OS.get_environment("RAAD_NOBATCH") != "":
