@@ -81,11 +81,10 @@ func _on_equipment_changed():
 		stored_equipment = stored_mount_point.get_child(0)
 		
 		## rearrange children
-		held_mount_point.remove_child(current_equipment)
-		stored_mount_point.remove_child(stored_equipment)
-		
-		held_mount_point.add_child(stored_equipment)
-		stored_mount_point.add_child(current_equipment)
+		## reparent() swaps the two in one step. Doing remove_child() then add_child() called
+		## remove_child() while the mount point was still busy, which Godot rejects.
+		stored_equipment.reparent(held_mount_point)
+		current_equipment.reparent(stored_mount_point)
 		
 		# Update to current equipment, let them know they're equiped
 		current_equipment.equipped = false
