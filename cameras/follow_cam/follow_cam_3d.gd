@@ -135,6 +135,49 @@ func exclude_body(rid: RID) -> void:
 ## frame is overwritten by it, and anything written before it is overwritten too: measured with the
 ## floor at 5.0 m the camera still sat at the hit length, so neither _process nor _notification can
 ## enforce a floor. The arm keeps its ray and its properties; this script does the placement.
+## A creature taller than `big_enemy_height` within `big_enemy_range` gets its own framing: the arm
+## eases out and up so the whole body fits. At the default 2.5 m arm a 3.78 m troll filled the frame
+## with its legs and its head sat above the top edge, which made a real fight unreadable.
+@export var big_enemy_height : float = 2.5
+@export var big_enemy_range : float = 16.0
+@export var big_arm_extra : float = 3.4
+@export var big_rise : float = 1.3
+var _big_mix : float = 0.0
+var _base_spring : float = -1.0
+var _base_vertical : float = -1.0
+var _big_log : int = 0
+
+
+func _big_enemy_framing(delta: float) -> void:
+	if _base_spring < 0.0:
+		_base_spring = spring_length
+		_base_vertical = vertical_offset
+	if follow_target == null or not is_inside_tree():
+		return
+	var want := 0.0
+	for n in get_tree().get_nodes_in_group("targets"):
+		var b := n as Node3D
+		if b == null or not is_instance_valid(b):
+			continue
+		if b.get("dead") == true:
+			continue
+		if b.global_position.distance_to(follow_target.global_position) > big_enemy_range:
+			continue
+		var h : float = 1.8
+		var bh = b.get("body_height")
+		if bh != null:
+			h = float(bh)
+		if h >= big_enemy_height:
+			want = 1.0
+			break
+	_big_mix = move_toward(_big_mix, want, delta * 1.5)
+	spring_length = _base_spring + big_arm_extra * _big_mix
+	vertical_offset = _base_vertical + big_rise * _big_mix
+	if want > 0.0 and _big_log < 2:
+		_big_log += 1
+		print("[CAM] big enemy framing on: spring=%.2f rise=%.2f" % [spring_length, vertical_offset])
+
+
 func _place_camera() -> void:
 	if camera_3d == null:
 		return
@@ -165,6 +208,7 @@ func _place_camera() -> void:
 
 
 func _physics_process(_delta):
+	_big_enemy_framing(_delta)
 	joystick_control() # run in physics processr ather than event for smoother action
 	_follow_target(follow_target)
 	_lookat_target()

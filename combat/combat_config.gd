@@ -15,7 +15,9 @@ const ENEMY_MAX_HEALTH := 100
 
 # ---------------- damage ----------------
 ## One light sword swing.
-const SWORD_DAMAGE := 25
+const SWORD_DAMAGE := 20
+## A heavy attack is a different, slower swing and hits harder. 25 is the number he set.
+const HEAVY_SWORD_DAMAGE := 25
 ## One crow swing.
 const ENEMY_DAMAGE := 12
 
