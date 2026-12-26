@@ -130,7 +130,11 @@ func build() -> void:
 	light.omni_range = 11.0 * size
 	light.shadow_enabled = false
 	light.position = Vector3(0, 1.1 * size, 0)
-	light.visible = false
+	## Test flag: the pool of light the fire used to throw on the cobbles, for measuring what the
+	## ground loses without it. Off by default; RAAD_FIRELIGHT=1 turns it on at a low energy.
+	light.visible = OS.get_environment("RAAD_FIRELIGHT") != ""
+	if light.visible:
+		light.light_energy = 0.55 * size
 	add_child(light)
 
 
@@ -147,6 +151,9 @@ func _taper(p: GPUParticles3D) -> void:
 		pm.scale_curve = tex
 
 
+static var _puff_mat := {}
+
+
 func _puffs(amount: int, life: float, mesh: Mesh, start: Color, end: Color, rise: float, additive: bool) -> GPUParticles3D:
 	var p := GPUParticles3D.new()
 	p.amount = amount
@@ -155,15 +162,21 @@ func _puffs(amount: int, life: float, mesh: Mesh, start: Color, end: Color, rise
 	p.local_coords = false
 	p.emitting = true
 
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD if additive else BaseMaterial3D.BLEND_MODE_MIX
-	mat.albedo_color = Color(1, 1, 1, 0.62 if additive else 0.5)
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_texture = soft_texture()
-	mat.disable_receive_shadows = true
+	## One material per blend mode, shared by every fire in the level. Every torch used to build its
+	## own copy of this, and on a GL Compatibility renderer each distinct material is a shader state
+	## switch in the draw pass - the level was carrying several hundred of them.
+	var mat: StandardMaterial3D = _puff_mat.get(additive, null)
+	if mat == null:
+		mat = StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD if additive else BaseMaterial3D.BLEND_MODE_MIX
+		mat.albedo_color = Color(1, 1, 1, 0.62 if additive else 0.5)
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.vertex_color_use_as_albedo = true
+		mat.albedo_texture = soft_texture()
+		mat.disable_receive_shadows = true
+		_puff_mat[additive] = mat
 	# a PrimitiveMesh carries its material on the mesh itself; surface_set_material on it is a silent
 	# no-op that leaves the particle draw pass with a null material
 	if mesh is PrimitiveMesh:
