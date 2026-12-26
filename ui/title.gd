@@ -87,6 +87,13 @@ func _ready() -> void:
 			get_viewport().get_texture().get_image().save_png(path)
 			print("[TITLE] shot ", path, " size=", get_viewport().get_visible_rect().size)
 			get_tree().quit()
+	## The published build is the only place a query string exists: the smoke test needs to reach the
+	## level without clicking a button it cannot see, so ?skip_title=1 goes straight in.
+	if OS.has_feature("web"):
+		var query := str(JavaScriptBridge.eval("window.location.search", true))
+		if query.contains("skip_title"):
+			print("[TITLE] skip_title from the URL, starting the level")
+			_start()
 	if "--autostart" in OS.get_cmdline_user_args():
 		await get_tree().create_timer(0.5).timeout
 		print("[TITLE] pressing start")

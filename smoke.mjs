@@ -5,6 +5,9 @@
 import { chromium } from 'playwright';
 
 const URL = process.env.SMOKE_URL || 'https://am-studi-o.github.io/raad-base/';
+// The build opens on the title screen, where a stick drag is supposed to do nothing. The test is
+// about the level, so it asks for the level: ?skip_title=1 is honoured by ui/title.gd.
+const LEVEL_URL = URL + (URL.includes('?') ? '&' : '?') + 'skip_title=1';
 const DARK_LIMIT = Number(process.env.SMOKE_DARK_LIMIT || '0.90');
 const errors = [];
 const camLines = [];
@@ -32,7 +35,7 @@ await page.addInitScript(() => {
   });
 });
 
-await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+await page.goto(LEVEL_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
 await page.waitForFunction(() => {
   const s = document.querySelector('#status');
   return !s || getComputedStyle(s).display === 'none' || s.innerText.trim() === '';
@@ -105,7 +108,7 @@ const rejections = await page.evaluate(() => window.__raadRejections || []).catc
 
 const lines = [
   `sha: ${(process.env.GITHUB_SHA || '').slice(0, 7)}`,
-  `url: ${URL}`,
+  `url: ${LEVEL_URL}`,
   `console/page errors: ${errors.length}`,
   `browser rejections: ${rejections.length} (reported, not enforced)`,
   `dark pixels: ${(dark * 100).toFixed(1)}% (limit ${(DARK_LIMIT * 100).toFixed(0)}%, reported)`,
