@@ -8,6 +8,11 @@ var _panel : PanelContainer
 var _text : RichTextLabel
 
 func _ready() -> void:
+	## A capture hook for the title screen, the same shape as the level's --frameshot: the font and
+	## the Arabic shaping can only be judged from pixels.
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--titleshot="):
+			_title_shot(a.split("=", true, 1)[1])
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
 	bg.color = Color(0.07, 0.07, 0.08)
@@ -110,3 +115,11 @@ func _credits() -> String:
 	if FileAccess.file_exists("res://CREDITS.md"):
 		return FileAccess.get_file_as_string("res://CREDITS.md")
 	return "CREDITS.md not found in the build."
+
+func _title_shot(path: String) -> void:
+	for i in 40:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	print("[TITLE] wrote ", path)
+	get_tree().quit(0)

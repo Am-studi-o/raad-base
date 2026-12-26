@@ -36,6 +36,12 @@ download beside it as `strong_knight.glb`).
 - Source: https://sketchfab.com/models/af70e26acb5146a9abf88d2cf59cc8b2
 - File: `assets/catalog/brother/CREDITS.txt`
 
+**Noto Naskh Arabic** — the interface font (`assets/fonts/NotoNaskhArabic-Regular.ttf`). The title
+screen and its buttons are Arabic; Godot's built-in font has no Arabic glyphs and drew empty boxes.
+- Author: The Noto Project Authors (https://github.com/notofonts/arabic)
+- Licence: SIL Open Font License 1.1 (https://openfontlicense.org)
+- Source: https://github.com/google/fonts/tree/main/ofl/notonaskharabic
+
 ## Not permitted in any build
 
 Kept out on provenance grounds, not on licence wording:

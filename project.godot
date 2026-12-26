@@ -215,3 +215,7 @@ texture={
 [animation]
 
 warnings/check_invalid_track_paths=false
+
+[gui]
+
+theme/custom_font="res://assets/fonts/NotoNaskhArabic-Regular.ttf"
