@@ -12,7 +12,7 @@ config_version=5
 
 config/name="CatsGodot4SoulsTemplate-Root"
 config/version="2.0.0"
-run/main_scene="res://demo_level/village.tscn"
+run/main_scene="res://ui/title.tscn"
 config/features=PackedStringArray("4.2", "GL Compatibility")
 config/icon="res://icon.png"
 
@@ -198,6 +198,8 @@ change_item={
 
 [rendering]
 
+mesh_lod/lod_change/threshold_pixels=4.0
+
 renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
@@ -209,3 +211,7 @@ texture={
 "compress/mode": 1,
 "process/size_limit": 512
 }
+
+[animation]
+
+warnings/check_invalid_track_paths=false

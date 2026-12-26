@@ -59,7 +59,7 @@ func _ready():
 
 	## update what weapon we're starting with
 	if held_mount_point:
-		if held_mount_point.get_child(0):
+		if held_mount_point.get_child_count() > 0:
 			current_equipment = held_mount_point.get_child(0)
 			current_equipment.equipped = true
 			current_equipment.monitoring = false
@@ -68,15 +68,16 @@ func _ready():
 				current_equipment.body_entered.connect(_on_body_entered)
 	## update what gadget we're holding
 	if stored_mount_point:
-		if stored_mount_point.get_child(0):
+		if stored_mount_point.get_child_count() > 0:
 			stored_equipment = stored_mount_point.get_child(0)
 			stored_equipment.equipped = false
 			stored_equipment.monitoring = false
-			current_equipment.collision_mask = collision_detect_layers
+			if current_equipment != null:
+				current_equipment.collision_mask = collision_detect_layers
 
 func _on_equipment_changed():
 	await get_tree().create_timer(player_node.anim_length * .5).timeout
-	if stored_mount_point.get_child(0) && held_mount_point.get_child(0):
+	if stored_mount_point.get_child_count() > 0 and held_mount_point.get_child_count() > 0:
 		stored_equipment = stored_mount_point.get_child(0)
 		
 		## rearrange children
@@ -90,7 +91,7 @@ func _on_equipment_changed():
 		current_equipment.equipped = false
 		if current_equipment.is_connected("body_entered", _on_body_entered):
 			current_equipment.disconnect("body_entered",_on_body_entered)
-		current_equipment = held_mount_point.get_child(0)
+		current_equipment = held_mount_point.get_child(0) if held_mount_point.get_child_count() > 0 else null
 		
 		await get_tree().process_frame
 		if current_equipment.has_signal("body_entered"):
@@ -110,8 +111,13 @@ func _on_activated():
 		current_equipment.monitoring = false
 		
 func _on_body_entered(_hit_body):
+	## The held item can be empty: the player scene no longer ships the duplicate sword, so every
+	## path that touches current_equipment has to survive a null.
+	if current_equipment == null:
+		return
 	if _hit_body.is_in_group(target_group):
 		if _hit_body.has_method("hit"):
+			print("[HIT] t=%d source=sword_area on %s" % [Time.get_ticks_msec(), _hit_body.name])
 			hit_target.emit()
 			_hit_body.hit(player_node,current_equipment.equipment_info)
 			

@@ -42,7 +42,9 @@ const WALK_SPEED := 4.0        # placeholder: PlaceholderNumbers.WalkSpeed (the 
 const SPRINT_SPEED := 10.0     # [M] CombatNumbers.SprintSpeed
 const GRAVITY := -19.62
 const JUMP_VELOCITY := 5.4     # placeholder: the Unity slice has no jump, this port adds one for the touch HUD
-const TURN_RATE := 12.0
+## NOTE: declared and never read anywhere in the project. The player's turn is the slerp factor
+## in player_charbody3D.rotate_player(). Kept in step with it: 12 -> 16 is the same third faster.
+const TURN_RATE := 16.0
 
 # ---------------- reach (placeholder, PlaceholderNumbers) ----------------
 const ATTACK_RANGE := 2.0

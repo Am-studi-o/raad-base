@@ -7,3 +7,9 @@ build/
 # be committed by accident.
 assets/characters/knight_manny_rig_*.jpg
 assets/characters/knight_manny_rig_*.jpg.import
+
+# Frame captures written by the --frameshot / --fight runs land in the repo root; they are
+# evidence for a report, not part of the game.
+/*_[0-9][0-9][0-9][0-9].png
+/pr[0-9]*.png
+/rt_test_*.png
