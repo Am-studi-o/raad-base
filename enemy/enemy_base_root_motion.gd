@@ -16,11 +16,18 @@ extends CharacterBody3D
 ## tells it which state it is in (enemy/enemy_root_anim_tree.gd).
 
 @export var group_name : String = "targets"
+## How tall the creature actually stands, in metres. The camera uses it to frame a big enemy, and it
+## has to be stated because the capsule is not the creature: the troll's capsule is 2.2 m while the
+## body is 3.78 m, so measuring the collider would tell the camera the troll is hero-sized.
+@export var body_height : float = 1.8
 ## The group the hero is in (the player scene puts itself there).
 @export var player_group : String = "player"
 
 @export var target_sensor : Area3D
 @export var health_system : HealthSystem
+## Per-creature stats resource. Health is read from here, never hard-coded: the small troll is the
+## 100 hp one, the stronger enemy on the path is the 200 hp one. Bosses are tuned later.
+@export var stats : EnemyStats
 ## Kept so the level can keep pointing an enemy at a node; the fight itself is driven by distance.
 @export var default_target : Node3D
 ## Kept for compatibility with the template's scene; the death path below does not use the
@@ -73,7 +80,8 @@ var _light_rig = null
 var _bar_muted := false
 ## Milliseconds since this enemy spawned; see _tick_idle().
 var _spawn_ms := 0
-const SPAWN_GRACE_MS := 6000
+## Exposed so a test harness can start the fight immediately; the game keeps the six seconds.
+@export var spawn_grace_ms : float = 6000.0
 var _spawn_position : Vector3
 ## Timestamps, not counters: the cooldown and the post-hit lock must hold even on a frame where
 ## the brain is not ticking physics (a paused enemy, a test holding it still).
@@ -105,6 +113,16 @@ func _ready() -> void:
 			target_sensor.target_spotted.connect(_on_target_spotted)
 
 	if health_system:
+		## Health comes from the creature's own stats resource when one is set, so a 100 hp small
+		## troll and a 200 hp path enemy differ without code changes.
+		if stats != null:
+			health_system.total_health = stats.max_health
+			health_system.current_health = stats.max_health
+			detect_range = stats.detect_range
+			speed = stats.move_speed
+			combat_range = stats.attack_range
+			attack_cooldown = stats.attack_cooldown
+			print("[ENEMY] ", name, " stats=", stats.display_name, " hp=", stats.max_health)
 		health_system.died.connect(death)
 
 	_spawn_position = global_position
@@ -152,7 +170,7 @@ func _tick_idle(distance: float) -> void:
 	## A spawn grace: an enemy that spawns four metres from the hero and notices him on the first
 	## frame kills a player who is still reading the screen. Six seconds of standing still, then the
 	## fight starts. No combat number is touched.
-	if Time.get_ticks_msec() - _spawn_ms < SPAWN_GRACE_MS:
+	if Time.get_ticks_msec() - _spawn_ms < spawn_grace_ms:
 		return
 	if distance <= detect_range:
 		_set_state(state.CHASE)
@@ -236,8 +254,11 @@ func _measure_attack_clip() -> float:
 
 ## Called by the hero's equipment system when the sword's hitbox touches this body.
 func hit(_by_who, _by_what) -> void:
+	var _lock_left: float = _hurt_lock_until - _now()
 	if current_state == state.DEAD or _now() < _hurt_lock_until:
+		print("[HIT] hit() on %s BLOCKED lock_left=%.3fs dead=%s" % [name, _lock_left, str(current_state == state.DEAD)])
 		return
+	print("[HIT] hit() on %s ACCEPTED lock_left=%.3fs" % [name, _lock_left])
 
 	damage_taken.emit(_by_what)
 	_flash()
@@ -355,6 +376,10 @@ func _update_bar(distance: float) -> void:
 	## One bar and one key light for the whole fight: both go to the enemy closest to the hero.
 	var claimed := health_system.claim_bar(distance)
 	var alive := current_state != state.DEAD
+	if health_system.get("_bar_diag"):
+		print("[BARTICK] dist=%.2f claimed=%s alive=%s muted=%s host=%s hp=%.0f" % [
+			distance, str(claimed), str(alive), str(_bar_muted),
+			str(health_system.get("hit_reporting_node")), health_system.current_health])
 	health_system.set_bar_visible(alive and distance <= detect_range and claimed)
 	if _light_rig == null:
 		_light_rig = get_node_or_null("EnemyLight")
