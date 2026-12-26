@@ -3027,6 +3027,16 @@ func _install_hud() -> void:
 		if player.has_signal("item_used"):
 			player.connect("item_used", func() -> void: sync_potions.call())
 		print("[HUD] potion pips wired to InventorySystem")
+	## Credits: the CC BY attribution has to reach the player, not only the repo. The card lives on
+	## the HUD layer and the settings icon in the top-right opens it.
+	var credits := Control.new()
+	credits.name = "CreditsScreen"
+	credits.set_script(load("res://ui/credits_screen.gd"))
+	layer.add_child(credits)
+	if tc != null and tc.has_signal("settings_tapped"):
+		tc.connect("settings_tapped", func() -> void: credits.call("toggle"))
+	if _arg("--credits") != "":
+		credits.call("open")
 	print("[HUD] raad hud installed, template items hidden=", hid)
 	if OS.get_environment("RAAD_HUDDIAG") != "":
 		for n in get_tree().root.find_children("*", "CanvasLayer", true, false):

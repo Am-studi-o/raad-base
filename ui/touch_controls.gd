@@ -61,6 +61,10 @@ var look_last := Vector2.ZERO
 var button_touches := {}
 var held := {}
 var follow_cam : Node3D = null
+## The top-right icon row belongs to ui/hud_raad.gd's drawing, but its taps are read here: the first
+## icon (settings) opens the credits card.
+signal settings_tapped
+const SETTINGS_AT := Vector2(270.0, 25.0)
 ## How many potions are left, straight from the player's inventory. -1 means "not told yet" and
 ## nothing is drawn, so the HUD never shows a count it made up.
 var potion_count := -1
@@ -301,6 +305,9 @@ func _input(event: InputEvent) -> void:
 		var pos : Vector2 = event.position
 		if event.pressed:
 			var s := _ui_scale()
+			if pos.distance_to(_design_offset() + SETTINGS_AT * s) <= 18.0 * s:
+				settings_tapped.emit()
+				return
 			var hit := ""
 			var best := INF
 			for bname in BTN_AT:
