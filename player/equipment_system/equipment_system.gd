@@ -124,5 +124,11 @@ func _on_body_entered(_hit_body):
 		hit_world.emit()
 
 func _on_stop_signal():
+	## Same null the body-entered path already guards: the player ships without a duplicate sword, so
+	## being hurt while holding nothing reached this line with current_equipment == null and threw
+	## "Invalid assignment of property or key 'monitoring' ... on a base object of type 'Nil'" on every
+	## single hit taken - seven of them in ten seconds of one fight in the crow tower.
+	if current_equipment == null:
+		return
 	current_equipment.monitoring = false
 

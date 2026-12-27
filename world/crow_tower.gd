@@ -89,6 +89,12 @@ func _spawn_player() -> void:
 	player.name = "Player"
 	add_child(player)
 	player.global_position = Vector3(0.0, 0.4, 42.0)
+	## Same debugging hook stage 1 has: --at=x,z puts the hero somewhere else, which is the only way to
+	## stand next to the army without walking the whole approach road.
+	if _arg("--at") != "":
+		var parts: PackedStringArray = _arg("--at").split(",")
+		if parts.size() == 2:
+			player.global_position = Vector3(float(parts[0]), player.global_position.y, float(parts[1]))
 	## Facing the tower, not the road back. The hero arrives at z=42 with the tower toward z=0 and the
 	## return portal at z=46.5, so a half turn here pointed the camera down the empty end of the road:
 	## the first frame of stage 2 was a bare floor with the level behind the player's back.
