@@ -17,7 +17,9 @@ const FRONT_ENEMY_DETECT_RANGE : float = 3.5
 const FRONT_ENEMY_MIN_DISTANCE : float = 5.0
 const ENEMY_LIGHT := preload("res://enemy/enemy_light.gd")
 
+const ChestScript := preload("res://world/potion_chest.gd")
 var player: Node3D
+var chest: Node3D
 var village: Node3D
 var _summary := {}
 var _veg := {}
@@ -1335,6 +1337,7 @@ func _spawn_player() -> void:
 		player.rotation.y = -PI * 0.5
 		enter_from_tower = false
 		print("[GATE] returned from the crow tower at ", player.global_position)
+	_place_chest()
 	## The camera opens looking down the street, the way the hero faces. Left at its scene rotation
 	## the arm looked across the street at a house five metres away, so the first thing a player did
 	## was walk into a wall.
@@ -4587,3 +4590,13 @@ func _perf_sample(hide: Array) -> Array:
 	for n in hide:
 		(n as Node3D).visible = true
 	return [d, p]
+
+
+## One chest by the street, so the interact button has something to open in this level too.
+func _place_chest() -> void:
+	if player == null:
+		return
+	var fwd: Vector3 = -player.global_transform.basis.z
+	var right: Vector3 = player.global_transform.basis.x
+	var at: Vector3 = player.global_position + right * 1.9 + fwd * 1.2
+	chest = ChestScript.place(self, player, Vector3(at.x, player.global_position.y, at.z), player.rotation.y + PI)

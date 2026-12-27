@@ -10,7 +10,9 @@ const PBR_SET_PATH := "cobblestone_floor_04"
 const PLAYER_SCENE := preload("res://player/player_charbody3d.tscn")
 const CROW_UNITS := preload("res://enemy/crow_units.gd")
 const VILLAGE_SCENE := "res://demo_level/village.tscn"
+const ChestScript := preload("res://world/potion_chest.gd")
 var player: Node3D
+var chest: Node3D
 ## Same sky shader the village uses, so both stages paint the same night.
 const SKY_SHADER := """
 shader_type sky;
@@ -66,6 +68,7 @@ func _ready() -> void:
 		_return_portal()
 		## The same HUD stage 1 wears. Without this the tower showed the template's own red bar and
 		## item slot, so walking through the gate changed the interface as well as the level.
+		_place_chest()
 		var install := preload("res://ui/hud_install.gd").new()
 		install.name = "HudInstall"
 		install.player = player
@@ -82,6 +85,12 @@ func _ready() -> void:
 			_dodge_test()
 		if _arg("--verbtest") != "":
 			_verb_test()
+		if _arg("--jumptest") != "":
+			_jump_test()
+		if _arg("--locktest") != "":
+			_lock_test()
+		if _arg("--chesttest") != "":
+			_chest_test()
 	var shot := _arg("--shot")
 	if shot != "":
 		## --shotat=<seconds> holds the capture back: a fight needs time to happen before the frame is
@@ -807,3 +816,203 @@ func _aabb(root: Node3D) -> AABB:
 		else:
 			out = out.merge(b)
 	return out
+
+
+## Jump: the button is on the phone at (320,562) and the input map has the action, so what has to be
+## measured is whether the body actually leaves the ground and comes back. A jump that sets velocity
+## but is swallowed by the locomotion state, or one that never lands, is a dead control either way.
+func _jump_test() -> void:
+	for i in 60:
+		await get_tree().process_frame
+	var y0: float = player.global_position.y
+	var floor0: bool = player.is_on_floor()
+	var seen := [0]
+	player.jump_started.connect(func() -> void: seen[0] += 1)
+	var ev := InputEventAction.new()
+	ev.action = "jump"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await get_tree().process_frame
+	var ev2 := InputEventAction.new()
+	ev2.action = "jump"
+	ev2.pressed = false
+	Input.parse_input_event(ev2)
+	var peak := y0
+	var air := 0
+	var landed := -1
+	var vy_max := 0.0
+	for i in 75:
+		await get_tree().physics_frame
+		var y: float = player.global_position.y
+		if y > peak:
+			peak = y
+		vy_max = maxf(vy_max, float(player.velocity.y))
+		if not player.is_on_floor():
+			air += 1
+		elif air > 0 and landed < 0:
+			landed = i
+	print("[JUMP] on_floor_before=%s y0=%.3f peak=%.3f rise=%.3f vy_max=%.2f jump_started=%d airborne_frames=%d landed_at_frame=%d y_end=%.3f on_floor_end=%s" % [
+		str(floor0), y0, peak, peak - y0, vy_max, seen[0], air, landed,
+		float(player.global_position.y), str(player.is_on_floor())])
+	get_tree().quit()
+
+
+## Lock-on: the crosshair button sends `strafe_target`, which toggles `strafing`. The camera listens
+## for that signal and the animation tree reads the flag, so the question is whether the button really
+## reaches them in a live scene: strafing must flip, the reticle must appear over the target, and the
+## camera must change. A toggle that flips a flag nothing reads is a dead button with extra steps.
+## Degrees between where the camera looks and where the foe is: the number lock-on is supposed to move.
+func _cam_aim(cam: Node3D, foe: Node3D) -> float:
+	if cam == null or foe == null:
+		return -1.0
+	var fwd: Vector3 = -cam.global_transform.basis.z
+	var to: Vector3 = foe.global_position - cam.global_position
+	fwd.y = 0.0
+	to.y = 0.0
+	if fwd.length() < 0.001 or to.length() < 0.001:
+		return -1.0
+	return rad_to_deg(fwd.normalized().angle_to(to.normalized()))
+
+
+func _lock_test() -> void:
+	for i in 60:
+		await get_tree().process_frame
+	var foe: Node3D = null
+	var best := 1.0e9
+	for n in get_tree().get_nodes_in_group("targets"):
+		var b := n as Node3D
+		if b == null or not b.has_method("hit"):
+			continue
+		var d := b.global_position.distance_to(player.global_position)
+		if d < best:
+			best = d
+			foe = b
+	if foe == null:
+		print("[LOCK] no target")
+		get_tree().quit()
+		return
+	var away := player.global_position - foe.global_position
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.01 else Vector3.FORWARD
+	player.global_position = foe.global_position + away * 3.4
+	var face := foe.global_position - player.global_position
+	face.y = 0.0
+	player.rotation.y = atan2(-face.x, -face.z)
+	for i in 20:
+		await get_tree().process_frame
+	var reticle: Control = player.find_child("ReticleControl", true, false)
+	var cam: Node3D = player.find_child("FollowCam", true, false)
+	var sys: Node = player.find_child("PlayerTargetingSystem", true, false)
+	var cam0: Vector3 = cam.global_position if cam else Vector3.ZERO
+	var ang0: float = _cam_aim(cam, foe)
+	var st0: bool = bool(player.get("strafing"))
+	var ret0: bool = reticle.visible if reticle else false
+	var tgt0: Node = reticle.get("target") if reticle else null
+	var ev := InputEventAction.new()
+	ev.action = "strafe_target"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await get_tree().process_frame
+	var ev2 := InputEventAction.new()
+	ev2.action = "strafe_target"
+	ev2.pressed = false
+	Input.parse_input_event(ev2)
+	for i in 30:
+		await get_tree().process_frame
+	var cam1: Vector3 = cam.global_position if cam else Vector3.ZERO
+	var ang1: float = _cam_aim(cam, foe)
+	var st1: bool = bool(player.get("strafing"))
+	var ret1: bool = reticle.visible if reticle else false
+	var tgt1: Node = reticle.get("target") if reticle else null
+	print("[LOCK] strafing %s -> %s, reticle %s -> %s, reticle_target %s -> %s, cam_off_aim %.1f -> %.1f deg, cam_moved=%.2f m, gap=%.2f m" % [
+		str(st0), str(st1), str(ret0), str(ret1),
+		("none" if tgt0 == null else str(tgt0.name)), ("none" if tgt1 == null else str(tgt1.name)),
+		ang0, ang1, cam0.distance_to(cam1), player.global_position.distance_to(foe.global_position)])
+	get_tree().quit()
+
+
+## One chest by the road, so the interact button has something to open in this level.
+func _place_chest() -> void:
+	var fwd: Vector3 = -player.global_transform.basis.z
+	var right: Vector3 = player.global_transform.basis.x
+	var at: Vector3 = player.global_position + right * 1.9 + fwd * 1.2
+	chest = ChestScript.place(self, player, Vector3(at.x, player.global_position.y, at.z), player.rotation.y + PI)
+
+
+## The interact button, end to end: stand in front of the chest, press it, and read whether the chest
+## was the thing the sensor found, whether it opened, and whether the potion count moved.
+func _chest_test() -> void:
+	for i in 60:
+		await get_tree().process_frame
+	if chest == null:
+		print("[CHEST] no chest in the level")
+		get_tree().quit()
+		return
+	var stand: Vector3 = chest.global_position + Vector3(0, 0, 1.2)
+	player.global_position = Vector3(stand.x, chest.global_position.y + 0.3, stand.z)
+	for i in 20:
+		await get_tree().process_frame
+	## Which way does the player have to face for the sensor to see the chest? The sensor cast points
+	## along +Z local, so this is measured, not assumed.
+	var found_yaw := 999.0
+	for k in 4:
+		var yaw := k * PI * 0.5
+		player.rotation.y = yaw
+		for i in 18:
+			await get_tree().process_frame
+		var nm := "none"
+		if player.get("interactable") != null:
+			nm = str(player.get("interactable").name)
+		print("[CHEST] yaw=%.2f sensor=%s" % [yaw, nm])
+		if nm != "none" and found_yaw == 999.0:
+			found_yaw = yaw
+	if found_yaw == 999.0:
+		print("[CHEST] the sensor never found the chest from 1.2 m")
+		get_tree().quit()
+		return
+	player.rotation.y = found_yaw
+	for i in 18:
+		await get_tree().process_frame
+	var inv = player.get("inventory_system")
+	var before := -1
+	if inv != null:
+		var arr: Array = inv.get("inventory")
+		if not arr.is_empty():
+			before = int(arr[0].count)
+	## Spend one first: the player starts with 3 of 3, so a refill at full would prove nothing.
+	var drink := InputEventAction.new()
+	drink.action = "use_item"
+	drink.pressed = true
+	Input.parse_input_event(drink)
+	await get_tree().process_frame
+	var drink2 := InputEventAction.new()
+	drink2.action = "use_item"
+	drink2.pressed = false
+	Input.parse_input_event(drink2)
+	for i in 50:
+		await get_tree().process_frame
+	var mid := -1
+	if inv != null:
+		var arrm: Array = inv.get("inventory")
+		if not arrm.is_empty():
+			mid = int(arrm[0].count)
+	print("[CHEST] after drinking one: potion=%d" % mid)
+	var ev := InputEventAction.new()
+	ev.action = "interact"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await get_tree().process_frame
+	var ev2 := InputEventAction.new()
+	ev2.action = "interact"
+	ev2.pressed = false
+	Input.parse_input_event(ev2)
+	for i in 45:
+		await get_tree().process_frame
+	var after := -1
+	if inv != null:
+		var arr2: Array = inv.get("inventory")
+		if not arr2.is_empty():
+			after = int(arr2[0].count)
+	print("[CHEST] facing_yaw=%.2f opened=%s potion %d -> %d" % [
+		found_yaw, str(chest.get("opened")), before, after])
+	get_tree().quit()
