@@ -4,9 +4,12 @@ name: web
 # Same shape as raad-godot's workflow, kept separate so the two projects stay independent.
 
 on:
-  push:
-    branches: [main]
+  # Manual or tagged runs only: a run per push burned ~300 of the 2,000 free minutes in one
+  # day. Push to main no longer starts a build; run it from the Actions tab, or push a tag
+  # like v0.4.0 when a build should be cut.
   workflow_dispatch:
+  push:
+    tags: ['v*']
 
 permissions:
   contents: read
