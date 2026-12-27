@@ -767,6 +767,10 @@ func _ready() -> void:
 		await _stam_test(String(_arg("--frameshot")))
 		get_tree().quit(0)
 		return
+	if _arg("--chestcam") != "":
+		await _chest_cam(String(_arg("--chestcam")))
+		get_tree().quit(0)
+		return
 	if _arg("--frameshot") != "":
 		await _frame_shot(String(_arg("--frameshot")), 60)
 		get_tree().quit(0)
@@ -4599,4 +4603,46 @@ func _place_chest() -> void:
 	var fwd: Vector3 = -player.global_transform.basis.z
 	var right: Vector3 = player.global_transform.basis.x
 	var at: Vector3 = player.global_position + right * 1.9 + fwd * 1.2
-	chest = ChestScript.place(self, player, Vector3(at.x, player.global_position.y, at.z), player.rotation.y + PI)
+	## The lock sits on the chest's own +Z face, so the chest turns to face the hero rather than
+	## inheriting his yaw: with his yaw the lock ended up on the side away from him.
+	var to_player: Vector3 = player.global_position - at
+	var yaw: float = atan2(to_player.x, to_player.z)
+	chest = ChestScript.place(self, player, Vector3(at.x, player.global_position.y, at.z), yaw)
+
+
+## A player's own view of the chest: three metres back, facing it, no HUD. The camera is detached from
+## the hero for the frame so the object fills it instead of the back of his head.
+func _chest_cam(path: String) -> void:
+	for i in 40:
+		await get_tree().process_frame
+	if chest == null:
+		print("[CHEST] no chest")
+		return
+	var away: Vector3 = player.global_position - chest.global_position
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.5 else Vector3(0, 0, 1)
+	player.global_position = chest.global_position + away.cross(Vector3.UP).normalized() * 2.2
+	var cam: Node3D = player.find_child("FollowCam", true, false)
+	if cam:
+		cam.set_process(false)
+		cam.set_physics_process(false)
+		var c3d: Camera3D = cam.get("camera_3d")
+		if c3d == null:
+			var cams: Array = cam.find_children("*", "Camera3D", true, false)
+			if cams.size() > 0:
+				c3d = cams[0]
+		if c3d:
+			c3d.global_position = chest.global_position + away * 2.2 + Vector3(0.0, 1.7, 0.0)
+			c3d.look_at(chest.global_position + Vector3(0.0, 0.45, 0.0), Vector3.UP)
+			c3d.current = true
+	for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		if n != null and is_instance_valid(n) and n is CanvasItem:
+			(n as CanvasItem).visible = false
+	for n in get_tree().root.find_children("*", "Control", true, false):
+		if n != null and is_instance_valid(n) and n is CanvasItem:
+			(n as CanvasItem).visible = false
+	for i in 30:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	print("[CHEST] shot written ", path, " chest at ", chest.global_position)

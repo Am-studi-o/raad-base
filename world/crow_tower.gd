@@ -91,6 +91,8 @@ func _ready() -> void:
 			_lock_test()
 		if _arg("--chesttest") != "":
 			_chest_test()
+		if _arg("--chestcam") != "":
+			_chest_cam()
 	var shot := _arg("--shot")
 	if shot != "":
 		## --shotat=<seconds> holds the capture back: a fight needs time to happen before the frame is
@@ -936,7 +938,11 @@ func _place_chest() -> void:
 	var fwd: Vector3 = -player.global_transform.basis.z
 	var right: Vector3 = player.global_transform.basis.x
 	var at: Vector3 = player.global_position + right * 1.9 + fwd * 1.2
-	chest = ChestScript.place(self, player, Vector3(at.x, player.global_position.y, at.z), player.rotation.y + PI)
+	## The lock sits on the chest's own +Z face, so the chest turns to face the hero rather than
+	## inheriting his yaw: with his yaw the lock ended up on the side away from him.
+	var to_player: Vector3 = player.global_position - at
+	var yaw: float = atan2(to_player.x, to_player.z)
+	chest = ChestScript.place(self, player, Vector3(at.x, player.global_position.y, at.z), yaw)
 
 
 ## The interact button, end to end: stand in front of the chest, press it, and read whether the chest
@@ -1016,3 +1022,41 @@ func _chest_test() -> void:
 	print("[CHEST] facing_yaw=%.2f opened=%s potion %d -> %d" % [
 		found_yaw, str(chest.get("opened")), before, after])
 	get_tree().quit()
+
+
+## A player's own view of the chest: three metres back, facing it, no HUD, so the frame shows the
+## object and nothing else. Leaves the scene running for --shot to capture.
+func _chest_cam() -> void:
+	for i in 40:
+		await get_tree().process_frame
+	if chest == null:
+		print("[CHEST] no chest")
+		return
+	var away: Vector3 = player.global_position - chest.global_position
+	away.y = 0.0
+	if away.length() < 0.5:
+		away = Vector3(0, 0, 1)
+	away = away.normalized()
+	## The hero steps out of the shot; the camera is detached from him for this frame only.
+	player.global_position = chest.global_position + away.cross(Vector3.UP).normalized() * 2.2
+	var cam: Node3D = player.find_child("FollowCam", true, false)
+	if cam:
+		cam.set_process(false)
+		cam.set_physics_process(false)
+		var c3d: Camera3D = cam.get("camera_3d")
+		if c3d == null:
+			var cams: Array = cam.find_children("*", "Camera3D", true, false)
+			if cams.size() > 0:
+				c3d = cams[0]
+		if c3d:
+			c3d.global_position = chest.global_position + away * 2.2 + Vector3(0.0, 1.7, 0.0)
+			c3d.look_at(chest.global_position + Vector3(0.0, 0.45, 0.0), Vector3.UP)
+			c3d.current = true
+			print("[CHEST] camera at ", c3d.global_position, " looking at ", chest.global_position)
+	for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		if n != null and is_instance_valid(n) and n is CanvasItem:
+			(n as CanvasItem).visible = false
+	for n in get_tree().root.find_children("*", "Control", true, false):
+		if n != null and is_instance_valid(n) and n is CanvasItem:
+			(n as CanvasItem).visible = false
+	print("[CHEST] hud hidden, chest at ", chest.global_position)

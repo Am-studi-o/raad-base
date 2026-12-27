@@ -6,6 +6,11 @@ class_name RaadChest
 ## capped at the three pips).
 
 const SCENE := preload("res://interactable objects/chest/chest.tscn")
+## The template builds its chest out of blue metal, which in this game's palette reads as an
+## untextured placeholder box. Dark wood for the body and the lid; the gold lock it already has.
+const WOOD := preload("res://demo_level/gridmap/gridmap_materials/TinyWood01.tres")
+## The template's own metal is blue-grey and reads as an untextured box in this palette, so the lid
+## gets plain dark iron made here: a wooden chest with an iron-banded lid and the gold lock it has.
 const MAX_POTIONS := 3
 
 
@@ -14,6 +19,16 @@ static func place(parent: Node, player: Node, at: Vector3, yaw: float) -> Node3D
 	chest.name = "PotionChest"
 	parent.add_child(chest)
 	chest.global_position = at
+	var body: Node = chest.get_node_or_null("MeshInstance3D")
+	if body is CSGBox3D:
+		(body as CSGBox3D).material = WOOD
+	var lid: Node = chest.get_node_or_null("CSGBox3D")
+	if lid is CSGBox3D:
+		var iron := StandardMaterial3D.new()
+		iron.albedo_color = Color(0.14, 0.13, 0.12)
+		iron.metallic = 0.65
+		iron.roughness = 0.55
+		(lid as CSGBox3D).material = iron
 	chest.rotation.y = yaw
 	## One charge, once. `activate()` emits this signal on every press, so without the guard the chest
 	## is an infinite potion fountain.
