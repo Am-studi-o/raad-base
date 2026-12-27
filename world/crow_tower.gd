@@ -74,6 +74,8 @@ func _ready() -> void:
 			_attack_test()
 		if _arg("--killtest") != "":
 			_kill_test()
+		if _arg("--hudtest") != "":
+			_hud_test()
 	var shot := _arg("--shot")
 	if shot != "":
 		## --shotat=<seconds> holds the capture back: a fight needs time to happen before the frame is
@@ -240,6 +242,28 @@ func _kill_test() -> void:
 		print("[DEATH] after restart: scene=%s player=%s dead=%s" % [
 			str(scene.name) if scene != null else "none", str(p2 != null),
 			str(p2.get("is_dead")) if p2 != null else "?"])
+	get_tree().quit()
+
+
+## Does the HUD actually follow the hero in stage 2? The bars were installed by ui/hud_install.gd
+## for the first time here, and a bar that never moves is invisible until someone is hit. Damages the
+## health through its own signal rather than by setting the number, because the signal is what the HUD
+## is wired to.
+func _hud_test() -> void:
+	for i in 30:
+		await get_tree().process_frame
+	var hs = player.get("health_system")
+	var hud := get_tree().current_scene.find_child("RaadHudDraw", true, false)
+	if hs == null or hud == null:
+		print("[HUDTEST] player_hs=%s hud=%s" % [str(hs != null), str(hud != null)])
+		get_tree().quit()
+		return
+	print("[HUDTEST] before: player_hp=%d hud_hp=%.2f" % [int(hs.get("current_health")), float(hud.get("_hp"))])
+	hs.set("current_health", 40)
+	hs.emit_signal("health_updated", 40, int(hs.get("total_health")))
+	for i in 10:
+		await get_tree().process_frame
+	print("[HUDTEST] after: player_hp=%d hud_hp=%.2f" % [int(hs.get("current_health")), float(hud.get("_hp"))])
 	get_tree().quit()
 
 
