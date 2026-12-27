@@ -29,7 +29,7 @@ radial_segments = 12
 rings = 1
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_xc6p0"]
-size = Vector3(0.2, 0.2, 0.2)
+size = Vector3(1.4, 2.0, 1.4)
 
 [sub_resource type="Gradient" id="Gradient_nijdr"]
 offsets = PackedFloat32Array(0.389571, 0.819018, 1)

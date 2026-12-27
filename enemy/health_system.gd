@@ -92,11 +92,14 @@ func _on_damage_signal(_by_what) -> void:
 func _on_health_signal(_by_what) -> void:
 	heal(_power_of(_by_what))
 
-## Only an EquipmentResource carries a damage number; anything else counts as zero rather than
-## reading a property off an unknown object.
+## Only an EquipmentResource or a thrown/drunk ItemObject carries a number; anything else counts as
+## zero rather than reading a property off an unknown object. Without the ItemObject case a potion's
+## heal arrived as 0 and was thrown away - the drink was consumed and gave nothing back.
 func _power_of(_by_what) -> int:
 	if _by_what is EquipmentResource:
 		return (_by_what as EquipmentResource).power
+	if _by_what is ItemObject:
+		return (_by_what as ItemObject).power
 	return 0
 
 ## Direct damage entry point, for anything that already knows the number (no attack resource).

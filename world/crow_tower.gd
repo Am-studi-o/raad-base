@@ -80,6 +80,8 @@ func _ready() -> void:
 			_guard_test()
 		if _arg("--dodgetest") != "":
 			_dodge_test()
+		if _arg("--verbtest") != "":
+			_verb_test()
 	var shot := _arg("--shot")
 	if shot != "":
 		## --shotat=<seconds> holds the capture back: a fight needs time to happen before the frame is
@@ -360,6 +362,65 @@ func _dodge_test() -> void:
 	print("[DODGE] moved=%.2f m, gap %.2f -> %.2f m, stamina %.0f -> %.0f, dodging=%s" % [
 		p1.distance_to(p0), d0, p1.distance_to(foe.global_position), st0, float(player.get("stamina")),
 		str(player.get("dodging"))])
+	get_tree().quit()
+
+
+## The other two verbs on the HUD, measured: the jump has to actually leave the ground, and the
+## potion has to give health back and spend one. Both are buttons the player presses in the first
+## minute, and a button that does nothing is invisible in a still frame.
+func _verb_test() -> void:
+	for i in 60:
+		await get_tree().process_frame
+	var hs = player.get("health_system")
+	## --- jump
+	var y0: float = player.global_position.y
+	var ev := InputEventAction.new()
+	ev.action = "jump"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await get_tree().create_timer(0.1).timeout
+	var ev2 := InputEventAction.new()
+	ev2.action = "jump"
+	ev2.pressed = false
+	Input.parse_input_event(ev2)
+	var peak := y0
+	for i in 90:
+		await get_tree().physics_frame
+		peak = maxf(peak, player.global_position.y)
+	print("[JUMP] y=%.2f peak=%.2f rise=%.2f m floor_now=%s" % [y0, peak, peak - y0, str(player.is_on_floor())])
+	## --- potion
+	if hs == null:
+		print("[POTION] no health system")
+		get_tree().quit()
+		return
+	hs.set("current_health", 40)
+	hs.emit_signal("health_updated", 40, int(hs.get("total_health")))
+	for i in 10:
+		await get_tree().process_frame
+	var inv = player.get("inventory_system")
+	var before_hp := int(hs.get("current_health"))
+	var before_n := -1
+	if inv != null:
+		var arr: Array = inv.get("inventory")
+		var cur = arr[0] if arr.size() > 0 else null
+		before_n = int(cur.count) if cur != null else -1
+	player.call("use_item")
+	## Where the potion actually ends up: the drink heals through the item's own Area3D touching the
+	## player, so a potion that lands outside his capsule is consumed and heals nothing.
+	for i in 120:
+		await get_tree().process_frame
+		if i == 40 or i == 80:
+			for n in get_tree().get_nodes_in_group("player"):
+				pass
+			for n2 in get_tree().current_scene.find_children("*", "", true, false):
+				if n2 is RigidBody3D:
+					print("[POTION] item %s at %s dist_to_player=%.2f" % [n2.name, str(n2.global_position), n2.global_position.distance_to(player.global_position)])
+	var after_n := -1
+	if inv != null:
+		var arr2: Array = inv.get("inventory")
+		var cur2 = arr2[0] if arr2.size() > 0 else null
+		after_n = int(cur2.count) if cur2 != null else -1
+	print("[POTION] hp %d -> %d, potions %d -> %d" % [before_hp, int(hs.get("current_health")), before_n, after_n])
 	get_tree().quit()
 
 
