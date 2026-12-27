@@ -726,6 +726,8 @@ func _ready() -> void:
 	for i in 2:
 		await get_tree().process_frame
 	_install_hud()
+	if _arg("--attacktest") != "":
+		_attack_test()
 	var music := preload("res://world/stage_music.gd").new()
 	music.name = "StageMusic"
 	add_child(music)
@@ -2966,6 +2968,62 @@ func _batch_test() -> void:
 ## The HUD the user specified, installed from ui/hud_install.gd so both stages wear the same one:
 ## two small bars, four flat icons, a cluster under the right thumb and a stick under the left, with
 ## the template's own HUD hidden and its touch controls left alive to drive the game.
+## The same swing test stage 2 has, against whatever is nearest in this level: the hero's own input,
+## the same action the touch button sends, and the target's health printed after every swing. Stage 2
+## was where the reach bug showed up; this is what proves the village's own enemies can be killed.
+func _attack_test() -> void:
+	for i in 90:
+		await get_tree().process_frame
+	var foe: Node3D = null
+	var best := 1.0e9
+	for n in get_tree().get_nodes_in_group("targets"):
+		var b := n as Node3D
+		if b == null or not b.has_method("hit"):
+			continue
+		var d := b.global_position.distance_to(player.global_position)
+		if d < best:
+			best = d
+			foe = b
+	if foe == null:
+		print("[ATK] no target in the level")
+		get_tree().quit()
+		return
+	var away := player.global_position - foe.global_position
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.01 else Vector3.FORWARD
+	player.global_position = foe.global_position + away * 1.9
+	var face := foe.global_position - player.global_position
+	face.y = 0.0
+	player.rotation.y = atan2(-face.x, -face.z)
+	for i in 10:
+		await get_tree().process_frame
+	var hs = foe.get("health_system")
+	print("[ATK] foe=%s hp=%d gap=%.2f" % [foe.name, int(hs.get("current_health")) if hs != null else -1, (foe.global_position - player.global_position).length()])
+	## This box runs a frame a second under the fixed step, so a swing costs about eight wall-clock
+	## seconds. The budget stops the test before the run is killed, and it still catches a swing that
+	## cannot land at all.
+	var t0 := Time.get_ticks_msec()
+	for swing in 20:
+		if Time.get_ticks_msec() - t0 > 80000:
+			print("[ATK] time budget spent after %d swings" % swing)
+			break
+		var ev := InputEventAction.new()
+		ev.action = "use_weapon_light"
+		ev.pressed = true
+		Input.parse_input_event(ev)
+		await get_tree().create_timer(0.1).timeout
+		var ev2 := InputEventAction.new()
+		ev2.action = "use_weapon_light"
+		ev2.pressed = false
+		Input.parse_input_event(ev2)
+		await get_tree().create_timer(0.9).timeout
+		var hp_now: int = int(hs.get("current_health")) if hs != null else -1
+		print("[ATK] swing %d -> hp=%d alive=%s" % [swing + 1, hp_now, str(is_instance_valid(foe) and not foe.is_queued_for_deletion())])
+		if hp_now <= 0:
+			break
+	get_tree().quit()
+
+
 func _install_hud() -> void:
 	if OS.get_environment("RAAD_NOHUD") != "":
 		return
