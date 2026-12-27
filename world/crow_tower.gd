@@ -67,6 +67,8 @@ func _ready() -> void:
 		install.name = "HudInstall"
 		install.player = player
 		add_child(install)
+		if _arg("--attacktest") != "":
+			_attack_test()
 	var shot := _arg("--shot")
 	if shot != "":
 		## --shotat=<seconds> holds the capture back: a fight needs time to happen before the frame is
@@ -108,6 +110,62 @@ func _spawn_player() -> void:
 	if arm is Node3D:
 		(arm as Node3D).rotation.y = 0.0
 	print("[TOWER] player spawned at ", player.global_position)
+
+
+## Does the hero's own sword hurt a crow, and can it kill one? The stage could be walked through and
+## the crows could hit the player, but nothing had ever swung the other way. Six swings, real input
+## through the same action the touch button sends, and the target's health printed before and after
+## each one.
+func _attack_test() -> void:
+	for i in 90:
+		await get_tree().process_frame
+	var foe: Node3D = null
+	var best := 1.0e9
+	for n in get_tree().get_nodes_in_group("targets"):
+		var b := n as Node3D
+		if b == null or not b.has_method("hit"):
+			continue
+		var d := b.global_position.distance_to(player.global_position)
+		if d < best:
+			best = d
+			foe = b
+	if foe == null:
+		print("[ATK] no target in the level")
+		return
+	## Stand 1.9 m off it and face it, the same distance the fight harness uses: inside the sword's
+	## 2.2 m reach and outside the crow's own body.
+	var away := player.global_position - foe.global_position
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.01 else Vector3.FORWARD
+	player.global_position = foe.global_position + away * 1.9
+	var face := foe.global_position - player.global_position
+	face.y = 0.0
+	player.rotation.y = atan2(-face.x, -face.z)
+	for i in 10:
+		await get_tree().process_frame
+	var hs = foe.get("health_system")
+	print("[ATK] foe=%s hp=%d gap=%.2f" % [foe.name, int(hs.get("current_health")) if hs != null else -1, (foe.global_position - player.global_position).length()])
+	## Swing until it dies: the death path is where a state machine usually breaks, and a creature
+	## that reaches zero health without leaving the fight is a level that cannot be cleared.
+	for swing in 20:
+		var ev := InputEventAction.new()
+		ev.action = "use_weapon_light"
+		ev.pressed = true
+		Input.parse_input_event(ev)
+		await get_tree().create_timer(0.1).timeout
+		var ev2 := InputEventAction.new()
+		ev2.action = "use_weapon_light"
+		ev2.pressed = false
+		Input.parse_input_event(ev2)
+		await get_tree().create_timer(0.9).timeout
+		var hp_now: int = int(hs.get("current_health")) if hs != null else -1
+		print("[ATK] swing %d -> hp=%d alive=%s" % [swing + 1, hp_now, str(is_instance_valid(foe) and not foe.is_queued_for_deletion())])
+		if hp_now <= 0:
+			break
+	for i in 90:
+		await get_tree().process_frame
+	print("[ATK] after the kill: valid=%s queued=%s" % [str(is_instance_valid(foe)), str(foe.is_queued_for_deletion() if is_instance_valid(foe) else true)])
+	get_tree().quit()
 
 
 func _return_portal() -> void:

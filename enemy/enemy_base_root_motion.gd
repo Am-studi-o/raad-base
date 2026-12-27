@@ -182,8 +182,21 @@ func _tick_chase(delta: float, distance: float, to_player: Vector3) -> void:
 		_set_state(state.IDLE)
 		return
 	_face(to_player, delta)
-	if distance <= combat_range and _now() >= _next_attack_at:
+	## Inside the sword's reach, not merely inside its own attack range - see the stop below. The
+	## attack has to wait for the same distance the walk stops at, or the enemy attacks from 2.6 m,
+	## never walks the last 0.4 m, and the player standing in front of it can never land a hit.
+	var reach := minf(combat_range, CombatConfig.ATTACK_REACH - 0.2)
+	if distance <= reach and _now() >= _next_attack_at:
 		_start_attack()
+		return
+	## Keep walking until it is inside the hero's reach, not just inside its own attack range. Every
+	## crow unit attacks from 2.6 m and the hero's sword reaches 2.2 m, so an enemy that settled at its
+	## own combat_range stood in front of a player who could never hit back. Measured in the crow
+	## tower: the hero's swings landed at 1.90 m and 2.00 m while the crow was still closing, and then
+	## stopped landing for good once it stopped.
+	if distance <= reach:
+		velocity.x = 0.0
+		velocity.z = 0.0
 		return
 	var direction := to_player.normalized() if distance > 0.001 else -global_transform.basis.z
 	velocity.x = direction.x * speed
