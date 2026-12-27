@@ -124,7 +124,9 @@ const MAP := {
 	"Armature|mixamo_com|Layer0": "idle",
 }
 
-const HAND := {"RightHand": "hand_r", "UpperChest": "spine_03"}
+## The bone each weapon mount hangs from, in the names this rig actually carries: it is authored
+## by part and index (`R_wrist_041`, `chest_013`), not with Mixamo's (`hand_r`, `spine_03`).
+const HAND := {"RightHand": "R_wrist_041", "UpperChest": "chest_013"}
 
 
 const SWORD_SCENE := "res://assets/catalog/weapons/bastard_sword.glb"
@@ -302,15 +304,24 @@ func _bind() -> void:
 	if ap == null:
 		push_warning("[HERO] no animation player")
 		return
-	## weapon mounts follow bones of the new rig
+	## Weapon mounts follow the bones of the new rig. Handing a BoneAttachment a name its skeleton
+	## does not have leaves it at bone index -1: it stops following the body and Godot logs
+	## "Bone index -1 out of range! Cannot connect BoneAttachment to node!" for every mount, on every
+	## level load. So resolve the real bone first, and leave a mount as authored when the bone is
+	## missing rather than detaching it from the skeleton.
 	for n in player.find_children("*", "BoneAttachment3D", true, false):
 		var ba := n as BoneAttachment3D
 		if not HAND.has(ba.bone_name):
 			continue
+		var want := String(HAND[ba.bone_name])
+		var want_idx := skel.find_bone(want)
+		if want_idx < 0:
+			print("[HERO] mount ", ba.name, " bone ", want, " missing - left as authored")
+			continue
 		ba.external_skeleton = ba.get_path_to(skel)
 		ba.use_external_skeleton = true
-		ba.bone_name = HAND[ba.bone_name]
-		ba.bone_idx = -1
+		ba.bone_name = want
+		print("[HERO] mount ", ba.name, " -> ", want, " idx=", want_idx)
 	var body_node := player.get_node_or_null("knight_manny")
 	var skel_rel := ""
 	if body_node != null:

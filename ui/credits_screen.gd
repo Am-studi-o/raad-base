@@ -33,9 +33,11 @@ const PLATE := Color(0.047, 0.043, 0.035, 0.96)
 var _box: VBoxContainer
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
 	## A Control added straight to a CanvasLayer keeps a zero rect: anchors are relative to a parent
-	## Control, and there is none. Its own size has to be the viewport, and stay that way.
+	## Control, and there is none. Its own size has to be the viewport, and stay that way. The anchors
+	## stay equal on both axes (top-left) on purpose: a full-rect preset would override that size after
+	## _ready() and Godot logs "Nodes with non-equal opposite anchors will have their size overridden".
+	set_anchors_preset(Control.PRESET_TOP_LEFT)
 	size = get_viewport_rect().size
 	get_viewport().size_changed.connect(func() -> void: size = get_viewport_rect().size)
 	mouse_filter = Control.MOUSE_FILTER_STOP
