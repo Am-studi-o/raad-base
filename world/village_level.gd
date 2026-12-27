@@ -26,6 +26,10 @@ var _veg := {}
 var _front_cam := false
 var _knight_demo: Node3D = null
 var _fps_label: Label = null
+## The phone readout: seconds from the engine starting to the level's first frame, and the frame
+## rate right after it. Shown for twelve seconds on every platform, then removed.
+var _phone_readout_label: Label = null
+var _first_frame_ms := -1
 
 
 func _build_test_ramp() -> void:
@@ -1409,6 +1413,10 @@ func _budget_lights(delta: float) -> void:
 		print("[LIGHTS] pool=%d on=%d cam=%s" % [_light_pool.size(), mini(LIGHT_BUDGET, _light_pool.size()), str(cam != null)])
 
 func _process(_delta: float) -> void:
+	if _first_frame_ms < 0:
+		## Time since the engine started, at the first frame the level actually processes: the
+		## number the "opens in three seconds" bar is about, and the one no desktop box can give.
+		_first_frame_ms = Time.get_ticks_msec()
 	_budget_lights(_delta)
 	_tick_troll_field(_delta)
 	_keep_sky_backdrop()
@@ -2959,6 +2967,50 @@ func _batch_test() -> void:
 ## The HUD the user specified: two small bars, four flat icons, a cluster under the right thumb and a
 ## stick under the left, all drawn by ui/hud_raad.gd. The template's own HUD is hidden, but its touch
 ## controls stay alive and invisible so the buttons still drive the game.
+## The two numbers only a phone can give: how long the app took to reach the level's first frame,
+## and the frame rate in the seconds after it. Shown for twelve seconds and then removed, so the HUD
+## the user accepted is exactly as he left it for the rest of the session. Two numbers, no words:
+## the HUD carries no letters.
+func _phone_readout(layer: CanvasLayer) -> void:
+	var vp := get_viewport().get_visible_rect().size
+	var label := Label.new()
+	label.name = "PhoneReadout"
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 17)
+	label.add_theme_color_override("font_color", Color("#D6B25C"))
+	label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.95))
+	label.add_theme_constant_override("shadow_offset_x", 2)
+	label.add_theme_constant_override("shadow_offset_y", 2)
+	## Below the two bars, above everything else the frame draws: a plain position and an explicit
+	## size, because a Control added straight to a CanvasLayer keeps a zero rect.
+	label.position = Vector2(0.0, vp.y * 0.052)
+	label.size = Vector2(vp.x, 24.0)
+	layer.add_child(label)
+	_phone_readout_label = label
+	var timer := Timer.new()
+	timer.wait_time = 0.2
+	timer.autostart = true
+	add_child(timer)
+	timer.timeout.connect(_update_phone_readout)
+	get_tree().create_timer(12.0).timeout.connect(func() -> void:
+		if is_instance_valid(label):
+			label.queue_free()
+		_phone_readout_label = null
+		if is_instance_valid(timer):
+			timer.queue_free())
+	_update_phone_readout()
+
+
+func _update_phone_readout() -> void:
+	if _phone_readout_label == null or not is_instance_valid(_phone_readout_label):
+		return
+	if _first_frame_ms < 0:
+		return
+	_phone_readout_label.text = "%.1f · %d" % [
+		float(_first_frame_ms) / 1000.0, Engine.get_frames_per_second()]
+
+
 func _install_hud() -> void:
 	if OS.get_environment("RAAD_NOHUD") != "":
 		return
@@ -3037,6 +3089,7 @@ func _install_hud() -> void:
 		tc.connect("settings_tapped", func() -> void: credits.call("toggle"))
 	if _arg("--credits") != "":
 		credits.call("open")
+	_phone_readout(layer)
 	print("[HUD] raad hud installed, template items hidden=", hid)
 	if OS.get_environment("RAAD_HUDDIAG") != "":
 		for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
