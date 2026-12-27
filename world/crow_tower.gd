@@ -428,8 +428,10 @@ func _build() -> void:
 		patrol.add_child(mk)
 	_log.append("patrol markers=8 ring=%.0f" % ring)
 	## The army on those paths: the four crow units, one per quarter of the ring, so the courtyard is
-	## held rather than empty.
-	if _arg("--army") != "":
+	## held rather than empty. It used to be behind --army, which meant the stage shipped empty and the
+	## only way to meet a crow was a capture flag; the player walks through the gate into the courtyard
+	## now, so the army is part of the level and --noarmy is what turns it off.
+	if _arg("--noarmy") == "":
 		var army := Node3D.new()
 		army.name = "CrowArmy"
 		add_child(army)
@@ -437,12 +439,19 @@ func _build() -> void:
 		## behind them, because at the distance that fits a 26 m tower four 2 m bodies are specks.
 		var lineup := _arg("--lineup") != ""
 		var spots := [Vector3(-4.2, 0.1, 11.0), Vector3(-1.4, 0.1, 12.4), Vector3(1.4, 0.1, 12.4), Vector3(4.2, 0.1, 11.0)]
+		## The ring of radius 11 put one of the four on the stair in front of the door, and put the
+		## other three within reach of the tower's base. They hold the four corners of the courtyard
+		## instead: the road, the stair and the door stay clear, which is the way the player walks in.
+		var corners := [Vector3(-11.0, 0.1, -11.0), Vector3(11.0, 0.1, -11.0), Vector3(-11.0, 0.1, 9.0), Vector3(11.0, 0.1, 9.0)]
 		for i in 4:
-			var a2 := TAU * float(i) / 4.0
-			var p2 := Vector3(cos(a2) * 11.0, 0.1, sin(a2) * 11.0)
+			var p2: Vector3 = corners[i]
+			## Facing the middle of the courtyard, where the player arrives: forward is -Z turned by
+			## rotation.y, so the yaw that looks at the origin from p is atan2(p.x, p.z).
+			var yaw := atan2(p2.x, p2.z)
 			if lineup:
 				p2 = spots[i]
-			CROW_UNITS.spawn(army, i, p2, 0.0 if lineup else a2 + PI)
+				yaw = 0.0
+			CROW_UNITS.spawn(army, i, p2, yaw)
 		_log.append("army units=4")
 
 	## Four braziers: the only warm light, one at each courtyard corner, so the tower reads as held
