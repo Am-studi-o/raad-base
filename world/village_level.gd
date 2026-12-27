@@ -29,6 +29,9 @@ var _fps_label: Label = null
 ## The phone readout: seconds from the engine starting to the level's first frame, and the frame
 ## rate right after it. Shown for twelve seconds on every platform, then removed.
 var _phone_readout_label: Label = null
+var _phone_readout_button: Button = null
+var _phone_readout_timer: Timer = null
+var _readout_until_ms := 0
 var _first_frame_ms := -1
 
 
@@ -2967,10 +2970,14 @@ func _batch_test() -> void:
 ## The HUD the user specified: two small bars, four flat icons, a cluster under the right thumb and a
 ## stick under the left, all drawn by ui/hud_raad.gd. The template's own HUD is hidden, but its touch
 ## controls stay alive and invisible so the buttons still drive the game.
-## The two numbers only a phone can give: how long the app took to reach the level's first frame,
-## and the frame rate in the seconds after it. Shown for twelve seconds and then removed, so the HUD
-## the user accepted is exactly as he left it for the rest of the session. Two numbers, no words:
-## the HUD carries no letters.
+## The numbers only a phone can give, and the one switch that says which half of the frame is
+## expensive. Four numbers, no words - the HUD carries no letters:
+##   seconds since the engine started to the level's first frame, frames per second, that frame in
+##   milliseconds, and the draw calls the frame is paying for.
+## The button beside them flips the 3D render scale between 1.0 and 0.5. If the frame improves a lot
+## at 0.5 the frame is fill-rate bound; if it barely moves, the cost is on the CPU side. Shown for
+## thirty seconds and then removed, so the HUD the user accepted is exactly as he left it; tapping
+## the button re-arms the window.
 func _phone_readout(layer: CanvasLayer) -> void:
 	var vp := get_viewport().get_visible_rect().size
 	var label := Label.new()
@@ -2988,27 +2995,71 @@ func _phone_readout(layer: CanvasLayer) -> void:
 	label.size = Vector2(vp.x, 24.0)
 	layer.add_child(label)
 	_phone_readout_label = label
+	var btn := Button.new()
+	btn.name = "RenderScaleToggle"
+	btn.text = "1.0"
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.add_theme_font_size_override("font_size", 15)
+	btn.add_theme_color_override("font_color", Color("#D6B25C"))
+	btn.add_theme_color_override("font_hover_color", Color("#F0D79A"))
+	btn.add_theme_color_override("font_pressed_color", Color("#F0D79A"))
+	for st in ["normal", "hover", "pressed", "focus"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color(0.051, 0.038, 0.030, 0.88)
+		box.border_color = Color("#D6B25C")
+		box.set_border_width_all(1)
+		box.set_corner_radius_all(2)
+		btn.add_theme_stylebox_override(st, box)
+	btn.position = Vector2(vp.x * 0.5 + 76.0, vp.y * 0.052 - 4.0)
+	btn.size = Vector2(48.0, 26.0)
+	btn.pressed.connect(_toggle_render_scale.bind(btn))
+	layer.add_child(btn)
+	_phone_readout_button = btn
 	var timer := Timer.new()
 	timer.wait_time = 0.2
 	timer.autostart = true
 	add_child(timer)
 	timer.timeout.connect(_update_phone_readout)
-	get_tree().create_timer(12.0).timeout.connect(func() -> void:
-		if is_instance_valid(label):
-			label.queue_free()
-		_phone_readout_label = null
-		if is_instance_valid(timer):
-			timer.queue_free())
+	_phone_readout_timer = timer
+	_readout_until_ms = Time.get_ticks_msec() + 30000
 	_update_phone_readout()
+
+
+## The render-scale switch: 1.0 renders the 3D view at native resolution, 0.5 at half in each axis.
+## On a phone, if the frame time collapses at 0.5 the frame is fill-rate bound; if it hardly moves,
+## the cost is CPU and no amount of resolution will help.
+func _toggle_render_scale(btn: Button) -> void:
+	var vp := get_viewport()
+	if vp.scaling_3d_scale > 0.75:
+		vp.scaling_3d_scale = 0.5
+		btn.text = "0.5"
+	else:
+		vp.scaling_3d_scale = 1.0
+		btn.text = "1.0"
+	_readout_until_ms = Time.get_ticks_msec() + 30000
+	print("[PERF] scaling_3d_scale=", vp.scaling_3d_scale)
 
 
 func _update_phone_readout() -> void:
 	if _phone_readout_label == null or not is_instance_valid(_phone_readout_label):
 		return
+	if Time.get_ticks_msec() > _readout_until_ms:
+		_phone_readout_label.queue_free()
+		_phone_readout_label = null
+		if is_instance_valid(_phone_readout_button):
+			_phone_readout_button.queue_free()
+		_phone_readout_button = null
+		if is_instance_valid(_phone_readout_timer):
+			_phone_readout_timer.queue_free()
+		_phone_readout_timer = null
+		return
 	if _first_frame_ms < 0:
 		return
-	_phone_readout_label.text = "%.1f · %d" % [
-		float(_first_frame_ms) / 1000.0, Engine.get_frames_per_second()]
+	var fps := Engine.get_frames_per_second()
+	var ms := int(1000.0 / maxf(float(fps), 1.0))
+	var draws := int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	_phone_readout_label.text = "%.1f · %d · %d · %d" % [
+		float(_first_frame_ms) / 1000.0, fps, ms, draws]
 
 
 func _install_hud() -> void:
