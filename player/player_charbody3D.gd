@@ -534,6 +534,16 @@ func dodge():
 		
 	var strafe_status = strafing
 	strafing = false
+	## Where the roll goes: the direction the stick asks for, or straight back when it asks for nothing.
+	## A dodge with no direction still has to move the hero out of the swing.
+	var dir := Vector3.ZERO
+	if current_camera != null:
+		dir = calc_direction()
+	if dir.length() < 0.01:
+		dir = global_transform.basis.z
+	dir.y = 0.0
+	_dodge_dir = dir.normalized() if dir.length() > 0.001 else Vector3.BACK
+	_dodge_t = 0.0
 	dodging = true
 	sprint_timer.stop()
 	dodge_started.emit()
@@ -1020,6 +1030,19 @@ func _process(_delta:float) -> void:
 
 func set_root_move(delta):
 	input_dir = Input.get_vector("move_left","move_right","move_up","move_down")
+	if dodging:
+		## Straight to the roll speed, not eased into it: a dodge that accelerates is not a dodge. The
+		## travel stops before the clip does, so the roll ends where a roll should.
+		## Counted in game seconds, not wall seconds: this box renders about ten frames a second under
+		## the fixed step, and a wall-clock window let the hero travel a fifth of the roll.
+		_dodge_t += delta
+		if _dodge_t < DODGE_TIME:
+			velocity.x = _dodge_dir.x * DODGE_SPEED
+			velocity.z = _dodge_dir.z * DODGE_SPEED
+		else:
+			velocity.x = 0.0
+			velocity.z = 0.0
+		return
 	#set_quaternion(get_quaternion() * animation_tree.get_root_motion_rotation())
 	var rate : float # imiates directional change acceleration rate
 	if is_on_floor():
@@ -1090,6 +1113,17 @@ const ATTACK_CLIP := "MeleeLib/SlashL1"
 ## CombatConfig.HIT_WINDOW_START/END are the single source of truth for when a swing may hurt.
 var swing_strike_at : float = (CombatConfig.HIT_WINDOW_START + CombatConfig.HIT_WINDOW_END) * 0.5
 var _attack_playing := false
+## The dodge dash. The roll clip's travel lives in its own root-motion track, and the animation
+## tree's root motion is switched off in this build (hero_bind.gd:379), so the clip played on the
+## spot: the dodge spent 16 stamina and moved the hero 0.00 m, measured with --dodgetest. The body
+## travels the roll itself, in the direction the stick was asking for.
+const DODGE_SPEED := 6.0
+## How long the body travels. The roll clip is longer than the travel should be: at the clip's own
+## length the hero slid 5.66 m, which is a sprint, not a dodge. Half a second at 6 m/s is the three
+## metres a roll is worth.
+const DODGE_TIME := 0.5
+var _dodge_dir := Vector3.ZERO
+var _dodge_t := 0.0
 
 func _play_attack_clip() -> void:
 	if _attack_playing:

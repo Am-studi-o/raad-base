@@ -76,6 +76,10 @@ func _ready() -> void:
 			_kill_test()
 		if _arg("--hudtest") != "":
 			_hud_test()
+		if _arg("--guardtest") != "":
+			_guard_test()
+		if _arg("--dodgetest") != "":
+			_dodge_test()
 	var shot := _arg("--shot")
 	if shot != "":
 		## --shotat=<seconds> holds the capture back: a fight needs time to happen before the frame is
@@ -264,6 +268,98 @@ func _hud_test() -> void:
 	for i in 10:
 		await get_tree().process_frame
 	print("[HUDTEST] after: player_hp=%d hud_hp=%.2f" % [int(hs.get("current_health")), float(hud.get("_hp"))])
+	get_tree().quit()
+
+
+## Guard, A/B: the same hit the crow lands (enemy_base_root_motion.gd calls `_player.hit(self, info)`)
+## delivered twice, once with the guard held and once without. Guarding is supposed to turn a hit into
+## a block and take no health at all; if the number moves while guarding, the shield is decoration.
+func _guard_test() -> void:
+	for i in 60:
+		await get_tree().process_frame
+	var hs = player.get("health_system")
+	if hs == null:
+		print("[GUARD] the player has no health system")
+		get_tree().quit()
+		return
+	var info := EquipmentResource.new()
+	info.object_type = "SLASH"
+	info.power = 12
+	var hp0 := int(hs.get("current_health"))
+	var ev := InputEventAction.new()
+	ev.action = "use_gadget_light"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	for i in 12:
+		await get_tree().process_frame
+	print("[GUARD] guard held: guarding=%s hp=%d" % [str(player.get("guarding")), int(hs.get("current_health"))])
+	player.hit(null, info)
+	for i in 12:
+		await get_tree().process_frame
+	var hp1 := int(hs.get("current_health"))
+	print("[GUARD] hit while guarding: hp %d -> %d" % [hp0, hp1])
+	var ev2 := InputEventAction.new()
+	ev2.action = "use_gadget_light"
+	ev2.pressed = false
+	Input.parse_input_event(ev2)
+	for i in 40:
+		await get_tree().process_frame
+	print("[GUARD] guard released: guarding=%s" % str(player.get("guarding")))
+	player.hit(null, info)
+	for i in 12:
+		await get_tree().process_frame
+	print("[GUARD] hit without guarding: hp %d -> %d" % [hp1, int(hs.get("current_health"))])
+	get_tree().quit()
+
+
+## The dodge, measured: the player's hit() has no dodge case, so a dodge only saves the hero if it
+## actually carries him out of the enemy's reach. This presses the dodge and reports how far he went
+## and how far he ends up from the crow.
+func _dodge_test() -> void:
+	for i in 60:
+		await get_tree().process_frame
+	var foe: Node3D = null
+	var best := 1.0e9
+	for n in get_tree().get_nodes_in_group("targets"):
+		var b := n as Node3D
+		if b == null or not b.has_method("hit"):
+			continue
+		var d := b.global_position.distance_to(player.global_position)
+		if d < best:
+			best = d
+			foe = b
+	if foe == null:
+		print("[DODGE] no target")
+		get_tree().quit()
+		return
+	var away := player.global_position - foe.global_position
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.01 else Vector3.FORWARD
+	player.global_position = foe.global_position + away * 1.9
+	var face := foe.global_position - player.global_position
+	face.y = 0.0
+	player.rotation.y = atan2(-face.x, -face.z)
+	for i in 12:
+		await get_tree().process_frame
+	var p0 := player.global_position
+	var d0 := p0.distance_to(foe.global_position)
+	var st0 := float(player.get("stamina"))
+	var ev := InputEventAction.new()
+	ev.action = "dodge_dash"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	for i in 4:
+		await get_tree().process_frame
+	var ev2 := InputEventAction.new()
+	ev2.action = "dodge_dash"
+	ev2.pressed = false
+	Input.parse_input_event(ev2)
+	for i in 45:
+		await get_tree().process_frame
+	var p1: Vector3 = player.global_position
+	print("[DODGE] moved=%.2f m, gap %.2f -> %.2f m, stamina %.0f -> %.0f, dodging=%s" % [
+		p1.distance_to(p0), d0, p1.distance_to(foe.global_position), st0, float(player.get("stamina")),
+		str(player.get("dodging"))])
 	get_tree().quit()
 
 
