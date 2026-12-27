@@ -41,6 +41,9 @@ void sky() {
 var _log: Array[String] = []
 var _sky: MeshInstance3D
 var _returning := false
+## Survives the death screen's restart, which reloads the whole scene: without it the test
+## cannot see the far side of the reload, because the node that ran it is gone.
+static var _death_test_seen_restart := false
 var _hb := 0
 
 
@@ -69,6 +72,8 @@ func _ready() -> void:
 		add_child(install)
 		if _arg("--attacktest") != "":
 			_attack_test()
+		if _arg("--killtest") != "":
+			_kill_test()
 	var shot := _arg("--shot")
 	if shot != "":
 		## --shotat=<seconds> holds the capture back: a fight needs time to happen before the frame is
@@ -165,6 +170,76 @@ func _attack_test() -> void:
 	for i in 90:
 		await get_tree().process_frame
 	print("[ATK] after the kill: valid=%s queued=%s" % [str(is_instance_valid(foe)), str(foe.is_queued_for_deletion() if is_instance_valid(foe) else true)])
+	get_tree().quit()
+
+
+## The death loop, end to end: the hero dies in stage 2, the death screen appears with its restart
+## button, and pressing it puts a live hero back in the level. A level where dying leaves you stuck is
+## worse than one where the enemies are hard.
+func _kill_test() -> void:
+	if _death_test_seen_restart:
+		_death_test_seen_restart = false
+		## The tower builds its world before it spawns the hero, so the far side of the restart needs
+		## the same time a cold load takes, not a frame or two.
+		await get_tree().create_timer(12.0).timeout
+		## The node is named "Player"; its script is the one called PlayerCharacterBodySoulsBase.
+		var p3 := get_tree().current_scene.find_child("Player", true, false)
+		print("[DEATH] after restart: scene=%s player=%s dead=%s hp=%d" % [
+			str(get_tree().current_scene.name), str(p3 != null),
+			str(p3.get("is_dead")) if p3 != null else "?",
+			int((p3.get("health_system")).get("current_health")) if p3 != null else -1])
+		get_tree().quit()
+		return
+	for i in 90:
+		await get_tree().process_frame
+	var foe: Node3D = null
+	var best := 1.0e9
+	for n in get_tree().get_nodes_in_group("targets"):
+		var b := n as Node3D
+		if b == null or not b.has_method("hit"):
+			continue
+		var d := b.global_position.distance_to(player.global_position)
+		if d < best:
+			best = d
+			foe = b
+	if foe == null:
+		print("[DEATH] no target in the level")
+		return
+	var away := player.global_position - foe.global_position
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.01 else Vector3.FORWARD
+	player.global_position = foe.global_position + away * 1.9
+	var hs = player.get("health_system")
+	if hs == null:
+		print("[DEATH] the player has no health system")
+		return
+	## Ten health, so the next landed hit is the killing one: waiting for a full 100 to be chipped away
+	## at one hit every eleven seconds would take two minutes of test for the same code path.
+	hs.set("current_health", 10)
+	print("[DEATH] player hp set to 10, waiting for the killing hit")
+	for i in 60 * 25:
+		## The restart reloads the scene under this loop; once it is gone there is no tree to await.
+		if not is_inside_tree() or get_tree() == null:
+			return
+		await get_tree().process_frame
+		if bool(player.get("is_dead")):
+			break
+	print("[DEATH] is_dead=", str(player.get("is_dead")))
+	var host := get_tree().current_scene
+	print("[DEATH] screen in the tree=", str(host.has_node("DeathScreen")))
+	await get_tree().create_timer(2.5).timeout
+	var btn := host.find_child("Restart", true, false) as Button
+	print("[DEATH] restart button=", str(btn != null))
+	if btn != null:
+		_death_test_seen_restart = true
+		btn.emit_signal("pressed")
+		for i in 150:
+			await get_tree().process_frame
+		var scene := get_tree().current_scene
+		var p2 := scene.find_child("PlayerCharacterBodySoulsBase", true, false) if scene != null else null
+		print("[DEATH] after restart: scene=%s player=%s dead=%s" % [
+			str(scene.name) if scene != null else "none", str(p2 != null),
+			str(p2.get("is_dead")) if p2 != null else "?"])
 	get_tree().quit()
 
 
