@@ -106,8 +106,13 @@ func _button(label: String, action: Callable) -> Button:
 	b.pressed.connect(action)
 	return b
 
+## Deferred on purpose. The web build starts the level straight from `_ready()` when the URL asks
+## for it (`?skip_title=1`), and changing the scene there removes the title from a tree that is still
+## busy adding it - Godot answers "Parent node is busy adding/removing children, remove_child() can't
+## be called at this time" and that was the only console error the published build ever reported.
+## One message-queue tick later the tree is free, and a button press behaves the same way.
 func _start() -> void:
-	get_tree().change_scene_to_file(LEVEL)
+	get_tree().call_deferred("change_scene_to_file", LEVEL)
 
 func _toggle_credits() -> void:
 	if not _panel.visible:
