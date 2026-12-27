@@ -58,6 +58,12 @@ func _ready() -> void:
 	else:
 		_spawn_player()
 		_return_portal()
+		## The same HUD stage 1 wears. Without this the tower showed the template's own red bar and
+		## item slot, so walking through the gate changed the interface as well as the level.
+		var install := preload("res://ui/hud_install.gd").new()
+		install.name = "HudInstall"
+		install.player = player
+		add_child(install)
 	var shot := _arg("--shot")
 	if shot != "":
 		await get_tree().create_timer(1.0).timeout
@@ -80,10 +86,13 @@ func _spawn_player() -> void:
 	player.name = "Player"
 	add_child(player)
 	player.global_position = Vector3(0.0, 0.4, 42.0)
-	player.rotation.y = PI
+	## Facing the tower, not the road back. The hero arrives at z=42 with the tower toward z=0 and the
+	## return portal at z=46.5, so a half turn here pointed the camera down the empty end of the road:
+	## the first frame of stage 2 was a bare floor with the level behind the player's back.
+	player.rotation.y = 0.0
 	var arm := player.find_child("FollowCam", true, false)
 	if arm is Node3D:
-		(arm as Node3D).rotation.y = PI
+		(arm as Node3D).rotation.y = 0.0
 	print("[TOWER] player spawned at ", player.global_position)
 
 
