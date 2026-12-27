@@ -69,7 +69,12 @@ func _ready() -> void:
 		add_child(install)
 	var shot := _arg("--shot")
 	if shot != "":
-		await get_tree().create_timer(1.0).timeout
+		## --shotat=<seconds> holds the capture back: a fight needs time to happen before the frame is
+		## worth taking, and one second only ever catches the spawn.
+		var wait := 1.0
+		if _arg("--shotat") != "":
+			wait = float(_arg("--shotat"))
+		await get_tree().create_timer(wait).timeout
 		var img := get_viewport().get_texture().get_image()
 		var err := img.save_png(shot)
 		print("[TOWER] shot=%s err=%d size=%dx%d" % [shot, err, img.get_width(), img.get_height()])
