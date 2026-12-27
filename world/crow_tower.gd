@@ -47,6 +47,9 @@ var _hb := 0
 func _ready() -> void:
 	_lighting()
 	_build()
+	var music := preload("res://world/stage_music.gd").new()
+	music.name = "StageMusic"
+	add_child(music)
 	var budget := RaadFireBudget.new()
 	budget.name = "FireBudget"
 	add_child(budget)
@@ -143,7 +146,9 @@ func _on_return(body: Node3D) -> void:
 	## puts the hero back at the gate. A PackedScene has no such property; the script does.
 	var vs: GDScript = load("res://world/village_level.gd")
 	vs.enter_from_tower = true
-	get_tree().change_scene_to_file(VILLAGE_SCENE)
+	## Deferred for the same reason as the village's gate: this can arrive from the Area3D's
+	## body_entered, and a scene change inside a physics callback removes a CollisionObject mid-step.
+	get_tree().call_deferred("change_scene_to_file", VILLAGE_SCENE)
 
 
 func _stage_camera() -> void:

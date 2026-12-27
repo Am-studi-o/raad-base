@@ -726,6 +726,9 @@ func _ready() -> void:
 	for i in 2:
 		await get_tree().process_frame
 	_install_hud()
+	var music := preload("res://world/stage_music.gd").new()
+	music.name = "StageMusic"
+	add_child(music)
 	# only the nearest handful of torches burn: a street has a dozen, the GPU pays for four
 	var budget := RaadFireBudget.new()
 	budget.name = "FireBudget"
@@ -1302,7 +1305,11 @@ func _on_gate_entered(body: Node3D) -> void:
 	set_process(false)
 	set_physics_process(false)
 	enter_from_tower = false
-	get_tree().change_scene_to_file("res://demo_level/crow_tower.tscn")
+	## Deferred, not called here. This runs inside the Area3D's body_entered, which is a physics
+	## callback, and changing the scene there removes the player's CollisionObject from the physics
+	## server mid-step: Godot answers "Removing a CollisionObject node during a physics callback is not
+	## allowed" and the rest of the step runs on a world that is being torn down.
+	get_tree().call_deferred("change_scene_to_file", "res://demo_level/crow_tower.tscn")
 
 
 func _spawn_player() -> void:
@@ -2539,6 +2546,10 @@ func _refine_front_enemy(e: Node3D) -> void:
 	if player == null:
 		print("[VILLAGE] no player: the front enemy keeps its default spot")
 		return
+	## A level that is on its way out (the gate changed the scene) has no world to query: get_world_3d()
+	## returns null and the next line would be a script error in the middle of a hand-over.
+	if not is_inside_tree():
+		return
 	var space := get_world_3d().direct_space_state
 	if space == null:
 		print("[VILLAGE] no physics space: the front enemy keeps its default spot")
@@ -3283,6 +3294,10 @@ func _shot_mode() -> void:
 			var t0: int = Time.get_ticks_msec()
 			var next_log: int = 0
 			while Time.get_ticks_msec() - t0 < int(secs * 1000.0):
+				## The gate can change the scene under this loop. Once the level is gone there is no
+				## tree to await, and waiting on one is a script error in the log of every play test.
+				if not is_inside_tree() or get_tree() == null:
+					return
 				await get_tree().process_frame
 				var el: float = float(Time.get_ticks_msec() - t0) / 1000.0
 				if el >= float(next_log):
