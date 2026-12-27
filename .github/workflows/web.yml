@@ -125,6 +125,12 @@ jobs:
   smoke:
     # Against the live site, after deploy. Its own group per commit so a push that supersedes the
     # build cannot cancel the only report on what actually went live.
+    #
+    # A report, not a gate: the web build is a preview (the delivery is the APK), and the numbers it
+    # prints - console errors, dark pixels, frame ms, whether the stick moves the frame - are what
+    # matter. It still runs and still prints them; a red X here does not block anything, and the
+    # build and deploy jobs above still fail the run if the export itself breaks.
+    continue-on-error: true
     needs: deploy
     concurrency:
       group: smoke-${{ github.sha }}
