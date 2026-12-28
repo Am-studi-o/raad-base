@@ -104,6 +104,15 @@ func _install() -> void:
 	layer.add_child(credits)
 	if tc != null and tc.has_signal("settings_tapped"):
 		tc.connect("settings_tapped", func() -> void: credits.call("toggle"))
+	## The pause card: the third icon in the top-right row. It runs with the tree paused, which is the
+	## only way its own button can be pressed while the world is stopped.
+	var pause := CanvasLayer.new()
+	pause.name = "PauseMenu"
+	pause.set_script(load("res://ui/pause_menu.gd"))
+	layer.add_child(pause)
+	if tc != null and tc.has_signal("pause_tapped"):
+		tc.connect("pause_tapped", func() -> void: pause.call("toggle"))
+		print("[HUD] pause card wired to the top-right pause icon")
 	if open_credits or "--credits" in OS.get_cmdline_user_args():
 		credits.call("open")
 	_phone_readout(layer)

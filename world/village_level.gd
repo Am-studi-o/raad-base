@@ -791,6 +791,18 @@ func _ready() -> void:
 		await _village_death_test()
 		get_tree().quit(0)
 		return
+	if _arg("--interactshot") != "":
+		await _interact_shot(String(_arg("--interactshot")))
+		get_tree().quit(0)
+		return
+	if _arg("--pausetest") != "":
+		await _pause_test()
+		get_tree().quit(0)
+		return
+	if _arg("--pauseshot") != "":
+		await _pause_shot(String(_arg("--pauseshot")))
+		get_tree().quit(0)
+		return
 	if _arg("--frameshot") != "":
 		await _frame_shot(String(_arg("--frameshot")), 60)
 		get_tree().quit(0)
@@ -4951,3 +4963,93 @@ func _village_death_test() -> void:
 		str(p2.get("is_dead")) if p2 != null else "?",
 		str(scene.find_child("PotionChest", true, false) != null) if scene != null else "?"])
 	tree.quit(0)
+
+
+## The HUD with the hero standing in front of the chest: the interact button should be lit in this
+## frame and plain in a frame taken at the spawn, where nothing is in reach.
+func _interact_shot(path: String) -> void:
+	for i in 70:
+		await get_tree().process_frame
+	if chest == null:
+		print("[GLOW] no chest")
+		return
+	var away: Vector3 = player.global_position - chest.global_position
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.5 else Vector3(0, 0, 1)
+	player.global_position = chest.global_position + away * 1.15
+	player.rotation.y = atan2(-away.x, -away.z)
+	for i in 40:
+		await get_tree().process_frame
+	var p: Node = player
+	var lit: bool = p.get("interactable") != null
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	print("[GLOW] shot %s, interactable=%s" % [path, str(lit)])
+
+
+## The pause card, end to end: tap the pause icon in the HUD's top-right row, check the world stops
+## (the hero cannot walk), press the card's own button, check the world starts again.
+func _pause_test() -> void:
+	for i in 70:
+		await get_tree().process_frame
+	var before := 0.0
+	var frozen := 0.0
+	var moving := 0.0
+	before = await _walk_for(30)
+	var touch := InputEventScreenTouch.new()
+	touch.index = 0
+	touch.position = Vector2(366.0, 25.0)
+	touch.pressed = true
+	Input.parse_input_event(touch)
+	await get_tree().process_frame
+	var up := InputEventScreenTouch.new()
+	up.index = 0
+	up.position = Vector2(366.0, 25.0)
+	up.pressed = false
+	Input.parse_input_event(up)
+	for i in 10:
+		await get_tree().process_frame
+	var menu: Node = get_tree().current_scene.find_child("PauseMenu", true, false)
+	var paused_now: bool = get_tree().paused
+	var menu_visible: bool = menu.visible if menu != null else false
+	frozen = await _walk_for(30)
+	var btn: Button = menu.find_child("Resume", true, false) if menu != null else null
+	if btn != null:
+		btn.emit_signal("pressed")
+	for i in 10:
+		await get_tree().process_frame
+	var after_paused: bool = get_tree().paused
+	moving = await _walk_for(30)
+	print("[PAUSE] walked %.2f m, tap icon -> paused=%s menu_visible=%s, walked while paused %.2f m, resume -> paused=%s, walked %.2f m" % [
+		before, str(paused_now), str(menu_visible), frozen, str(after_paused), moving])
+
+
+func _walk_for(frames: int) -> float:
+	var p0: Vector3 = player.global_position
+	var ev := InputEventAction.new()
+	ev.action = "move_up"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	for i in frames:
+		await get_tree().process_frame
+	var ev2 := InputEventAction.new()
+	ev2.action = "move_up"
+	ev2.pressed = false
+	Input.parse_input_event(ev2)
+	return player.global_position.distance_to(p0)
+
+
+func _pause_shot(path: String) -> void:
+	for i in 70:
+		await get_tree().process_frame
+	var menu: Node = get_tree().current_scene.find_child("PauseMenu", true, false)
+	if menu == null:
+		print("[PAUSE] no menu")
+		return
+	menu.call("open")
+	for i in 30:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	print("[PAUSE] shot ", path, " paused=", str(get_tree().paused))
+	get_tree().paused = false

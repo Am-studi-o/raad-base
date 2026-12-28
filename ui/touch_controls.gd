@@ -64,11 +64,19 @@ var follow_cam : Node3D = null
 ## The top-right icon row belongs to ui/hud_raad.gd's drawing, but its taps are read here: the first
 ## icon (settings) opens the credits card.
 signal settings_tapped
+## The third icon in the top-right row is the pause glyph drawn by ui/hud_raad.gd; its tap is read
+## here with the others.
+signal pause_tapped
 const SETTINGS_AT := Vector2(270.0, 25.0)
+const PAUSE_AT := Vector2(366.0, 25.0)
 ## How many potions are left, straight from the player's inventory. -1 means "not told yet" and
 ## nothing is drawn, so the HUD never shows a count it made up.
 var potion_count := -1
 var potion_max := 3
+## The interact button lights up when something in front of the hero can be used. Without it the chest
+## in each level was invisible as an action: its button looked exactly like the six that do nothing.
+var interact_ready := false
+var _interact_poll := 0.0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -79,6 +87,7 @@ func _ready() -> void:
 var web_timer := 0.0
 
 func _process(delta: float) -> void:
+	_poll_interact(delta)
 	if not OS.has_feature("web"):
 		return
 	web_timer += delta
@@ -92,6 +101,28 @@ func _process(delta: float) -> void:
 	if p == null:
 		return
 	JavaScriptBridge.eval("window.__raad={x:%f,y:%f,z:%f,guarding:%s,dodging:%s,busy:%s,state:%d}" % [p.global_position.x, p.global_position.y, p.global_position.z, str(p.guarding), str(p.dodging), str(p.busy), p.current_state], true)
+
+## Cheap poll, and a repaint only when the answer changes: the HUD is redrawn by hand, so asking for a
+## frame every tick would cost more than the light is worth.
+func _poll_interact(delta: float) -> void:
+	_interact_poll += delta
+	if _interact_poll < 0.12:
+		return
+	_interact_poll = 0.0
+	var p := _player()
+	var ready_now := p != null and p.get("interactable") != null
+	if ready_now != interact_ready:
+		interact_ready = ready_now
+		queue_redraw()
+
+func _player() -> Node:
+	var root := get_tree().current_scene
+	if root == null:
+		return null
+	var p: Node = root.find_child("PlayerCharacterBodySoulsBase", true, false)
+	if p == null:
+		p = root.find_child("Player", true, false)
+	return p
 
 func _relayout() -> void:
 	var s := _ui_scale()
@@ -191,7 +222,12 @@ func _draw_button(bname: String, at: Vector2, radius: float, s: float, font: Fon
 	draw_arc(center, radius, 0.0, TAU, 64, GOLD_BRIGHT if down else GOLD, 2.0 * s, true)
 	draw_arc(center, radius - 2.0 * s, 0.0, TAU, 64, Color(0.588, 0.471, 0.204, 0.60), maxf(1.0, 1.0 * s), true)
 	draw_arc(center, radius - 3.5 * s, 0.0, TAU, 64, Color(0, 0, 0, 0.45), 1.5 * s, true)
-	var ink := Color("#FFF3D6") if down else Color("#D6B25C")
+	## Lit: a wider gold halo outside the rim and a brighter icon. Only the interact button can light up,
+	## and only while something is actually in reach, so the one live button is where the eye lands.
+	var lit : bool = bname == "interact" and interact_ready
+	if lit:
+		draw_arc(center, radius + 5.5 * s, 0.0, TAU, 64, Color(GOLD_BRIGHT, 0.55), 3.0 * s, true)
+	var ink := Color("#FFF3D6") if (down or lit) else Color("#D6B25C")
 	## Icon size is the user's: 48 units for the sword, 24 for everything else.
 	var icon_h := (48.0 if bname == "attack" else 24.0) * s
 	_icon(bname, center, icon_h, ink)
@@ -307,6 +343,9 @@ func _input(event: InputEvent) -> void:
 			var s := _ui_scale()
 			if pos.distance_to(_design_offset() + SETTINGS_AT * s) <= 18.0 * s:
 				settings_tapped.emit()
+				return
+			if pos.distance_to(_design_offset() + PAUSE_AT * s) <= 18.0 * s:
+				pause_tapped.emit()
 				return
 			var hit := ""
 			var best := INF
