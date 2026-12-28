@@ -51,6 +51,9 @@ var _returning := false
 ## Survives the death screen's restart, which reloads the whole scene: without it the test
 ## cannot see the far side of the reload, because the node that ran it is gone.
 static var _death_test_seen_restart := false
+## Same trick for the end card's own button: the press reloads the scene, so the only place that can
+## read the far side is the fresh scene's _ready.
+static var _victory_restart_seen := false
 var _hb := 0
 
 
@@ -100,6 +103,12 @@ func _ready() -> void:
 			_crow_hurt_test()
 		if _arg("--wavetest") != "":
 			_wave_test()
+		if _arg("--wardendeath") != "":
+			_warden_death_test()
+		if _arg("--victoryshot") != "":
+			_victory_shot(String(_arg("--victoryshot")))
+		if _arg("--victoryrestart") != "":
+			_victory_restart_test()
 		if _arg("--bosstest") != "":
 			_boss_test()
 		if _arg("--bossshot") != "":
@@ -1261,6 +1270,14 @@ func _build_roof() -> void:
 	var body := boss.get_node_or_null("mannyquin") as Node3D
 	if body != null:
 		body.scale = body.scale * 1.3
+	## The stage ends with this fight, so the fight has to end on screen: the card is built here and
+	## opened a moment after the warden goes down, long enough for the death animation to play.
+	var vcard := CanvasLayer.new()
+	vcard.name = "VictoryCard"
+	vcard.set_script(load("res://ui/victory_card.gd"))
+	add_child(vcard)
+	if boss.has_signal("death_started"):
+		boss.connect("death_started", func() -> void: _on_warden_down(vcard))
 	print("[BOSS] warden on the roof hp=420 at ", boss.global_position)
 	_log.append("roof floor r=%.1f y=%.1f, climb block at the door, warden hp=420" % [ROOF_R, ROOF_Y])
 
@@ -1385,3 +1402,150 @@ func _mat_scan() -> void:
 		elif n is GeometryInstance3D:
 			print("[MAT] OTHER %s type=%s" % [str(boss.get_path_to(n)), n.get_class()])
 	get_tree().quit()
+
+## What the player gets after the last fight: bring the warden down to one hit, land it, then watch
+## the world for three seconds of game time and print everything that changed.
+func _warden_death_test() -> void:
+	for i in 60:
+		await get_tree().process_frame
+	var stair: Node3D = find_child("TowerStair", true, false)
+	var boss: Node3D = find_child("CrowWarden", true, false)
+	if stair == null or boss == null:
+		print("[WDEATH] missing stair or warden")
+		get_tree().quit()
+		return
+	player.global_position = Vector3(stair.global_position.x, 0.4, stair.global_position.z + 1.3)
+	player.rotation.y = 0.0
+	for i in 20:
+		await get_tree().process_frame
+	var ev := InputEventAction.new()
+	ev.action = "interact"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await get_tree().process_frame
+	var ev2 := InputEventAction.new()
+	ev2.action = "interact"
+	ev2.pressed = false
+	Input.parse_input_event(ev2)
+	for i in 40:
+		await get_tree().process_frame
+	var hs = boss.get("health_system")
+	hs.set("current_health", 20)
+	print("[WDEATH] hero y=%.2f on_roof=%s warden hp=%d dist=%.2f" % [
+		player.global_position.y, str(player.global_position.y > 20.0),
+		int(hs.get("current_health")), player.global_position.distance_to(boss.global_position)])
+	var f0: Vector3 = -player.global_transform.basis.z
+	f0.y = 0.0
+	boss.global_position = player.global_position + f0.normalized() * 1.5
+	var at := InputEventAction.new()
+	at.action = "use_weapon_light"
+	at.pressed = true
+	Input.parse_input_event(at)
+	await get_tree().process_frame
+	var at2 := InputEventAction.new()
+	at2.action = "use_weapon_light"
+	at2.pressed = false
+	Input.parse_input_event(at2)
+	for i in 130:
+		await get_tree().process_frame
+	var alive := is_instance_valid(boss)
+	var bar := "n/a"
+	var st := -1
+	if alive:
+		st = int(boss.get("current_state"))
+		var b = hs.get("bar")
+		if b != null and is_instance_valid(b):
+			bar = str(b.visible)
+	var cards := 0
+	for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		if n != null and is_instance_valid(n) and (n as CanvasLayer).visible and (n as CanvasLayer).layer >= 90:
+			cards += 1
+	var hp_now := -1
+	if hs != null and is_instance_valid(hs):
+		hp_now = int(hs.get("current_health"))
+	print("[WDEATH] after the killing swing: warden_valid=%s state=%d bar_visible=%s hp=%d" % [
+		str(alive), st, bar, hp_now])
+	print("[WDEATH] scene=%s paused=%s cards_layer>=90=%d hero y=%.2f" % [
+		str(get_tree().current_scene.scene_file_path), str(get_tree().paused), cards, player.global_position.y])
+	get_tree().quit()
+
+## Killing the warden used to be the end of the content and the end of the feedback: the roof went
+## quiet and nothing told the player the stage was over. The card opens after the death animation.
+func _on_warden_down(card: Node) -> void:
+	print("[VICTORY] warden down, card in 1.6 s")
+	await get_tree().create_timer(1.6).timeout
+	if card == null or not is_instance_valid(card):
+		print("[VICTORY] card gone before it opened")
+		return
+	card.call("open")
+	print("[VICTORY] card open paused=%s" % str(get_tree().paused))
+
+## The end card as the player sees it.
+func _victory_shot(path: String) -> void:
+	for i in 60:
+		await get_tree().process_frame
+	var boss: Node3D = find_child("CrowWarden", true, false)
+	if boss == null:
+		print("[VICTORY] no warden for the shot")
+		get_tree().quit()
+		return
+	player.global_position = Vector3(0.0, ROOF_Y + 0.6, 4.4)
+	player.rotation.y = 0.0
+	for i in 20:
+		await get_tree().process_frame
+	var hs = boss.get("health_system")
+	if hs != null:
+		hs.set("current_health", 1)
+	var cam := Camera3D.new()
+	add_child(cam)
+	cam.global_position = Vector3(0.0, ROOF_Y + 2.4, 7.2)
+	cam.look_at(Vector3(0.0, ROOF_Y + 1.2, 0.0), Vector3.UP)
+	cam.current = true
+	for i in 8:
+		await get_tree().process_frame
+	boss.call("death")
+	var card: Node = find_child("VictoryCard", true, false)
+	for i in 120:
+		await get_tree().process_frame
+		if card != null and is_instance_valid(card) and (card as CanvasLayer).visible:
+			break
+	for i in 6:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	print("[VICTORY] shot %s card_visible=%s paused=%s" % [path,
+		str(card != null and is_instance_valid(card) and (card as CanvasLayer).visible),
+		str(get_tree().paused)])
+	get_tree().quit()
+
+## Does the end card's button actually give the player the stage back?
+func _victory_restart_test() -> void:
+	if _victory_restart_seen:
+		_victory_restart_seen = false
+		for i in 40:
+			await get_tree().process_frame
+		var boss2: Node3D = find_child("CrowWarden", true, false)
+		var hp2 := -1
+		if boss2 != null:
+			var hs2 = boss2.get("health_system")
+			if hs2 != null and is_instance_valid(hs2):
+				hp2 = int(hs2.get("current_health"))
+		print("[VRESTART] fresh scene: paused=%s warden=%s hp=%d hero y=%.2f" % [
+			str(get_tree().paused), str(boss2 != null), hp2, player.global_position.y])
+		get_tree().quit()
+		return
+	for i in 60:
+		await get_tree().process_frame
+	var boss: Node3D = find_child("CrowWarden", true, false)
+	var hs = boss.get("health_system")
+	hs.set("current_health", 1)
+	boss.call("death")
+	var card: Node = find_child("VictoryCard", true, false)
+	for i in 120:
+		await get_tree().process_frame
+		if card != null and is_instance_valid(card) and (card as CanvasLayer).visible:
+			break
+	var btn: Button = card.find_child("Again", true, false)
+	print("[VRESTART] card up, button=%s paused=%s" % [str(btn != null), str(get_tree().paused)])
+	_victory_restart_seen = true
+	btn.emit_signal("pressed")
