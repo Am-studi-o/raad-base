@@ -41,6 +41,11 @@ void sky() {
 """
 
 var _log: Array[String] = []
+## Second wave: the courtyard's four are the opening fight, not the whole fight. When the last of them
+## goes down another four come up the road from the gate, so clearing the yard is not the end of it.
+var _army_units: Array = []
+var _wave := 1
+var _wave_timer := 0.0
 var _sky: MeshInstance3D
 var _returning := false
 ## Survives the death screen's restart, which reloads the whole scene: without it the test
@@ -93,6 +98,8 @@ func _ready() -> void:
 			_chest_test()
 		if _arg("--crowhurt") != "":
 			_crow_hurt_test()
+		if _arg("--wavetest") != "":
+			_wave_test()
 		if _arg("--chestcam") != "":
 			_chest_cam()
 	var shot := _arg("--shot")
@@ -465,6 +472,7 @@ func _return_portal() -> void:
 ## and the hero can arrive on this spot by a teleport (or by a scene change that places him there),
 ## which the area never sees. Five metres of the road's end is the gate.
 func _process(_delta: float) -> void:
+	_wave_watch(_delta)
 	if player == null or not is_instance_valid(player):
 		return
 	## The village clamps the hero to its own map (z max 48), so the way back has to sit inside that
@@ -473,6 +481,41 @@ func _process(_delta: float) -> void:
 		if not _returning:
 			_returning = true
 			_on_return(player)
+
+
+## Half a second is fine for a wave check: the last crow's death animation is longer than that, and
+## the second wave is meant to arrive a moment after the yard goes quiet.
+func _wave_watch(delta: float) -> void:
+	if _wave >= 2 or _army_units.is_empty():
+		return
+	_wave_timer += delta
+	if _wave_timer < 0.5:
+		return
+	_wave_timer = 0.0
+	for u in _army_units:
+		if not is_instance_valid(u):
+			continue
+		var hs = u.get("health_system")
+		if hs != null and int(hs.get("current_health")) > 0:
+			return
+	_wave = 2
+	_spawn_wave_two()
+
+
+func _spawn_wave_two() -> void:
+	var army: Node = get_node_or_null("CrowArmy")
+	if army == null:
+		army = Node3D.new()
+		army.name = "CrowArmy"
+		add_child(army)
+	## Up the road from the gate, in two pairs: the player who just cleared the yard turns round to
+	## find the way he came in now held against him.
+	var spots := [Vector3(-3.0, 0.1, 13.5), Vector3(3.0, 0.1, 13.5), Vector3(-1.4, 0.1, 16.2), Vector3(1.4, 0.1, 16.2)]
+	var kinds := [1, 3, 0, 2]
+	_army_units.clear()
+	for i in spots.size():
+		_army_units.append(CROW_UNITS.spawn(army, int(kinds[i]), spots[i], PI))
+	print("[WAVE] first wave cleared, second wave up: units=%d" % spots.size())
 
 
 func _on_return(body: Node3D) -> void:
@@ -789,7 +832,7 @@ func _build() -> void:
 			if lineup:
 				p2 = spots[i]
 				yaw = 0.0
-			CROW_UNITS.spawn(army, i, p2, yaw)
+			_army_units.append(CROW_UNITS.spawn(army, i, p2, yaw))
 		_log.append("army units=4")
 
 	## Four braziers: the only warm light, one at each courtyard corner, so the tower reads as held
@@ -1096,4 +1139,31 @@ func _crow_hurt_test() -> void:
 			await get_tree().process_frame
 		series.append(int(hs.get("current_health")))
 	print("[CROWHURT] foe=%s hp0=%d series=%s" % [str(foe.name), hp0, str(series)])
+	get_tree().quit()
+
+## Kill the first wave outright and see whether the second one arrives, and where.
+func _wave_test() -> void:
+	for i in 90:
+		await get_tree().process_frame
+	var first := 0
+	for u in _army_units:
+		if is_instance_valid(u):
+			first += 1
+	print("[WAVE] wave 1 units=%d" % first)
+	for u in _army_units:
+		if is_instance_valid(u) and u.get("health_system") != null:
+			(u.get("health_system") as Node).call("take_damage", 999)
+	for i in 90:
+		await get_tree().process_frame
+	var alive := 0
+	var positions := []
+	for n in get_tree().get_nodes_in_group("targets"):
+		var b := n as Node3D
+		if b == null or not b.has_method("hit"):
+			continue
+		var hs = b.get("health_system")
+		if hs != null and int(hs.get("current_health")) > 0:
+			alive += 1
+			positions.append(str(b.global_position.round()))
+	print("[WAVE] after clearing wave 1: alive=%d wave=%d at %s" % [alive, _wave, str(positions)])
 	get_tree().quit()
