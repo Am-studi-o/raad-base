@@ -91,6 +91,8 @@ func _ready() -> void:
 			_lock_test()
 		if _arg("--chesttest") != "":
 			_chest_test()
+		if _arg("--crowhurt") != "":
+			_crow_hurt_test()
 		if _arg("--chestcam") != "":
 			_chest_cam()
 	var shot := _arg("--shot")
@@ -1060,3 +1062,38 @@ func _chest_cam() -> void:
 		if n != null and is_instance_valid(n) and n is CanvasItem:
 			(n as CanvasItem).visible = false
 	print("[CHEST] hud hidden, chest at ", chest.global_position)
+
+
+## Do the crows hurt the hero? The tower's whole fight is these four units, so a crow that swings and
+## deals nothing is the same fault the crows had when they could not be killed - the other way round.
+## The hero stands still inside reach, hands off, and the health series is printed.
+func _crow_hurt_test() -> void:
+	for i in 90:
+		await get_tree().process_frame
+	var foe: Node3D = null
+	var best := 1.0e9
+	for n in get_tree().get_nodes_in_group("targets"):
+		var b := n as Node3D
+		if b == null or not b.has_method("hit"):
+			continue
+		var d := b.global_position.distance_to(player.global_position)
+		if d < best:
+			best = d
+			foe = b
+	if foe == null:
+		print("[CROWHURT] no target")
+		get_tree().quit()
+		return
+	var away: Vector3 = player.global_position - foe.global_position
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.01 else Vector3(0, 0, 1)
+	player.global_position = foe.global_position + away * 1.9
+	var hs = player.get("health_system")
+	var hp0 := int(hs.get("current_health"))
+	var series := PackedInt32Array()
+	for k in 8:
+		for i in 30:
+			await get_tree().process_frame
+		series.append(int(hs.get("current_health")))
+	print("[CROWHURT] foe=%s hp0=%d series=%s" % [str(foe.name), hp0, str(series)])
+	get_tree().quit()
