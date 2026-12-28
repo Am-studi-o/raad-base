@@ -1020,7 +1020,7 @@ func _chest_test() -> void:
 		if not arr2.is_empty():
 			after = int(arr2[0].count)
 	print("[CHEST] facing_yaw=%.2f opened=%s potion %d -> %d" % [
-		found_yaw, str(chest.get("opened")), before, after])
+		found_yaw, str(chest.get("given")), before, after])
 	get_tree().quit()
 
 

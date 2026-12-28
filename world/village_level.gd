@@ -771,6 +771,10 @@ func _ready() -> void:
 		await _chest_cam(String(_arg("--chestcam")))
 		get_tree().quit(0)
 		return
+	if _arg("--chesttest") != "":
+		await _chest_test()
+		get_tree().quit(0)
+		return
 	if _arg("--frameshot") != "":
 		await _frame_shot(String(_arg("--frameshot")), 60)
 		get_tree().quit(0)
@@ -4646,3 +4650,88 @@ func _chest_cam(path: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(path)
 	print("[CHEST] shot written ", path, " chest at ", chest.global_position)
+
+
+## The same end-to-end check the tower has, run in the village: stand in front of the chest, drink one
+## potion so the refill is visible, then press interact and read the count.
+func _chest_test() -> void:
+	for i in 60:
+		await get_tree().process_frame
+	if chest == null:
+		print("[CHEST] no chest in the village")
+		return
+	var away: Vector3 = player.global_position - chest.global_position
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.5 else Vector3(0, 0, 1)
+	player.global_position = chest.global_position + away * 1.2
+	player.rotation.y = atan2(-away.x, -away.z)
+	for i in 25:
+		await get_tree().process_frame
+	var seen := "none"
+	if player.get("interactable") != null:
+		seen = str(player.get("interactable").name)
+	var inv = player.get("inventory_system")
+	var drink := InputEventAction.new()
+	drink.action = "use_item"
+	drink.pressed = true
+	Input.parse_input_event(drink)
+	await get_tree().process_frame
+	var drink2 := InputEventAction.new()
+	drink2.action = "use_item"
+	drink2.pressed = false
+	Input.parse_input_event(drink2)
+	for i in 50:
+		await get_tree().process_frame
+	var before := -1
+	if inv != null:
+		var arr: Array = inv.get("inventory")
+		if not arr.is_empty():
+			before = int(arr[0].count)
+	var ev := InputEventAction.new()
+	ev.action = "interact"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await get_tree().process_frame
+	var ev2 := InputEventAction.new()
+	ev2.action = "interact"
+	ev2.pressed = false
+	Input.parse_input_event(ev2)
+	for i in 45:
+		await get_tree().process_frame
+	var after := -1
+	if inv != null:
+		var arr2: Array = inv.get("inventory")
+		if not arr2.is_empty():
+			after = int(arr2[0].count)
+	## The chest forces the hero into an interact animation. If that leaves `busy` set, the game is
+	## over for the player at the moment he opens it - so the walk afterwards is part of the test.
+	var p0: Vector3 = player.global_position
+	var mv := InputEventAction.new()
+	mv.action = "move_up"
+	mv.pressed = true
+	Input.parse_input_event(mv)
+	for i in 40:
+		await get_tree().process_frame
+	var mv2 := InputEventAction.new()
+	mv2.action = "move_up"
+	mv2.pressed = false
+	Input.parse_input_event(mv2)
+	var moved: float = player.global_position.distance_to(p0)
+	for i in 90:
+		await get_tree().process_frame
+	var busy_late: bool = player.get("busy") == true
+	## Can he still fight after opening it? The attack either starts or it does not.
+	var at := InputEventAction.new()
+	at.action = "use_weapon_light"
+	at.pressed = true
+	Input.parse_input_event(at)
+	await get_tree().process_frame
+	var at2 := InputEventAction.new()
+	at2.action = "use_weapon_light"
+	at2.pressed = false
+	Input.parse_input_event(at2)
+	for i in 8:
+		await get_tree().process_frame
+	var attacking: bool = player.get("busy") == true
+	print("[CHEST] village: sensor=%s opened=%s potion %d -> %d, walked %.2f m, busy=%s, busy_after_3s=%s, attacking=%s" % [
+		seen, str(chest.get("given")), before, after, moved, str(player.get("busy")), str(busy_late), str(attacking)])
