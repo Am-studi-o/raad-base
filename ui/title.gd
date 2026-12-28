@@ -42,7 +42,10 @@ func _ready() -> void:
 
 	box.add_child(_button("ابدأ", _start))
 	box.add_child(_button("الحقوق", _toggle_credits))
-	box.add_child(_button("خروج", func() -> void: get_tree().quit()))
+	## A browser tab has nothing to quit to. Pressing خروج there left a dead canvas and threw
+	## "Cannot resume a context that has been closed" twice, so the button only exists off the web.
+	if not OS.has_feature("web"):
+		box.add_child(_button("خروج", func() -> void: get_tree().quit()))
 
 	_panel = PanelContainer.new()
 	_panel.visible = false
