@@ -783,6 +783,10 @@ func _ready() -> void:
 		await _potion_empty_test()
 		get_tree().quit(0)
 		return
+	if _arg("--trolltest") != "":
+		await _troll_test()
+		get_tree().quit(0)
+		return
 	if _arg("--frameshot") != "":
 		await _frame_shot(String(_arg("--frameshot")), 60)
 		get_tree().quit(0)
@@ -4818,3 +4822,73 @@ func _potion_empty_test() -> void:
 	Input.parse_input_event(mv2)
 	print("[POT0] count=%d, busy right after=%s, busy 3 s later=%s, walked %.2f m" % [
 		int(arr[0].count), str(busy_mid), str(busy_late), player.global_position.distance_to(p0)])
+
+
+## The troll is the biggest thing in the village. It has 100 health and a hit() that subtracts the
+## weapon's power, so the question a player asks - can I kill it - is answered by hitting it and reading
+## its health, not by reading its script.
+func _troll_test() -> void:
+	for i in 90:
+		await get_tree().process_frame
+	var troll: Node3D = null
+	for n in get_tree().get_nodes_in_group("targets"):
+		var b := n as Node3D
+		if b == null or not b.has_method("hit"):
+			continue
+		var scr: Script = b.get_script()
+		if scr != null and str(scr.resource_path).ends_with("troll_enemy.gd"):
+			troll = b
+			break
+	if troll == null:
+		print("[TROLL] no troll in the level")
+		return
+	## Its own swing interrupts the hero's (12 damage a hit, and hit-stun refuses the attack), so the
+	## troll is disarmed for the measurement: the question here is whether the sword can hurt it at all.
+	troll.set("attack_range", 0.0)
+	troll.set("detect_range", 0.0)
+	var hp0 := int(troll.get("health"))
+	var away: Vector3 = player.global_position - troll.global_position
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.1 else Vector3(0, 0, 1)
+	player.global_position = troll.global_position + away * 1.6
+	## The hero faces -Z, so facing the troll is atan2(-x, -z); atan2(x, z) aims him the other way and
+	## the strike cone (which points along -basis.z) then sweeps empty air behind him.
+	var face: Vector3 = troll.global_position - player.global_position
+	player.rotation.y = atan2(-face.x, -face.z)
+	for i in 20:
+		await get_tree().process_frame
+	var landed := 0
+	for k in 6:
+		## Put the troll where the hero is actually looking, measured from his own basis this frame: the
+		## body's rotation is driven by the camera, so a rotation set once at the start drifts off.
+		var f0: Vector3 = -player.global_transform.basis.z
+		f0.y = 0.0
+		if f0.length() > 0.01:
+			f0 = f0.normalized()
+			troll.global_position = player.global_position + f0 * 1.5
+		var ev := InputEventAction.new()
+		ev.action = "use_weapon_light"
+		ev.pressed = true
+		Input.parse_input_event(ev)
+		await get_tree().process_frame
+		var ev2 := InputEventAction.new()
+		ev2.action = "use_weapon_light"
+		ev2.pressed = false
+		Input.parse_input_event(ev2)
+		for i in 45:
+			await get_tree().process_frame
+		var fwd: Vector3 = -player.global_transform.basis.z
+		fwd.y = 0.0
+		var to: Vector3 = troll.global_position - player.global_position
+		to.y = 0.0
+		var dotp := fwd.normalized().dot(to.normalized()) if to.length() > 0.001 else -2.0
+		print("[TROLL] geom dot=%.2f (need >=0.50) dist=%.2f reach=%.2f" % [dotp, to.length(), CombatConfig.ATTACK_REACH])
+		print("[TROLL] swing %d: hp=%d (was %d) d=%.2f" % [k, int(troll.get("health")), hp0, player.global_position.distance_to(troll.global_position)])
+		if int(troll.get("health")) < hp0:
+			landed += 1
+		hp0 = int(troll.get("health"))
+		if troll.get("dead") == true:
+			break
+	print("[TROLL] hp now %d after %d landed swings, dead=%s, distance %.2f m" % [
+		int(troll.get("health")), landed,
+		str(troll.get("dead")), player.global_position.distance_to(troll.global_position)])
