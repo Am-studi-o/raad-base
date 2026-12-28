@@ -787,6 +787,10 @@ func _ready() -> void:
 		await _troll_test()
 		get_tree().quit(0)
 		return
+	if _arg("--vdeath") != "":
+		await _village_death_test()
+		get_tree().quit(0)
+		return
 	if _arg("--frameshot") != "":
 		await _frame_shot(String(_arg("--frameshot")), 60)
 		get_tree().quit(0)
@@ -4892,3 +4896,58 @@ func _troll_test() -> void:
 	print("[TROLL] hp now %d after %d landed swings, dead=%s, distance %.2f m" % [
 		int(troll.get("health")), landed,
 		str(troll.get("dead")), player.global_position.distance_to(troll.global_position)])
+
+
+## Dying in the village. The tower's death loop was measured; stage 1 is the level a player meets
+## first, and its restart has to put him back on his feet rather than on a dead screen or a broken
+## scene. Prints: did the death screen appear, did the restart button take it, and what came back.
+func _village_death_test() -> void:
+	## The restart reloads this scene with the same command line, so the hook would run again for ever.
+	## The second run is the one that reports what came back.
+	if Engine.has_meta("vdeath_ran"):
+		var p2: Node = player
+		var hp2 := -1
+		if p2 != null and p2.get("health_system") != null:
+			hp2 = int((p2.get("health_system")).get("current_health"))
+		print("[VDEATH] reloaded: player=%s hp=%d dead=%s chest=%s" % [
+			str(p2 != null), hp2, str(p2.get("is_dead")) if p2 != null else "?",
+			str(chest != null)])
+		get_tree().quit(0)
+		return
+	Engine.set_meta("vdeath_ran", true)
+	for i in 90:
+		await get_tree().process_frame
+	var hs = player.get("health_system")
+	print("[VDEATH] hp before=%d" % int(hs.get("current_health")))
+	hs.take_damage(200)
+	var screen: Node = null
+	for i in 150:
+		await get_tree().process_frame
+		screen = get_tree().current_scene.find_child("DeathScreen", true, false)
+		if screen != null:
+			print("[VDEATH] death screen up after %d frames, player dead=%s" % [i, str(player.get("is_dead"))])
+			break
+	if screen == null:
+		print("[VDEATH] no death screen after 150 frames")
+		return
+	var btn: Button = screen.find_child("Restart", true, false)
+	if btn == null:
+		print("[VDEATH] no restart button")
+		return
+	## The restart reloads the scene, which frees this node and with it `self.get_tree()`. The tree
+	## itself outlives the scene, so it is captured first and every wait after the press goes through it.
+	var tree: SceneTree = get_tree()
+	btn.emit_signal("pressed")
+	print("[VDEATH] restart pressed")
+	for i in 120:
+		await tree.process_frame
+	var scene := tree.current_scene
+	var p2: Node = scene.find_child("Player", true, false) if scene != null else null
+	var hp2 := -1
+	if p2 != null and p2.get("health_system") != null:
+		hp2 = int((p2.get("health_system")).get("current_health"))
+	print("[VDEATH] after restart: scene=%s player=%s hp=%d dead=%s chest=%s" % [
+		str(scene.name) if scene != null else "none", str(p2 != null), hp2,
+		str(p2.get("is_dead")) if p2 != null else "?",
+		str(scene.find_child("PotionChest", true, false) != null) if scene != null else "?"])
+	tree.quit(0)
