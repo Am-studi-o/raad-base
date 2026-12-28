@@ -799,6 +799,10 @@ func _ready() -> void:
 		await _pause_test()
 		get_tree().quit(0)
 		return
+	if _arg("--preview") != "":
+		await _preview(String(_arg("--preview")))
+		get_tree().quit(0)
+		return
 	if _arg("--pauseshot") != "":
 		await _pause_shot(String(_arg("--pauseshot")))
 		get_tree().quit(0)
@@ -5055,3 +5059,69 @@ func _pause_shot(path: String) -> void:
 	get_viewport().get_texture().get_image().save_png(path)
 	print("[PAUSE] shot ", path, " paused=", str(get_tree().paused))
 	get_tree().paused = false
+
+
+## A short capture for a preview clip: walk up to the chest so the interact button lights, open it, then
+## pause and resume. Frames go to the directory given, one per rendered frame, for ffmpeg to join.
+var _pv_n := 0
+var _pv_dir := ""
+
+func _preview(dir: String) -> void:
+	_pv_dir = dir
+	DirAccess.make_dir_recursive_absolute(dir)
+	for i in 45:
+		await get_tree().process_frame
+		await _pv_save()
+	if chest == null:
+		print("[PREVIEW] no chest")
+		return
+	## Stand where the sensor sees the chest - the same place the chest test uses - so the frame shows the
+	## lit interact button, the chest and its gold lock together.
+	var away: Vector3 = player.global_position - chest.global_position
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.5 else Vector3(0, 0, 1)
+	player.global_position = chest.global_position + away * 1.15
+	player.rotation.y = atan2(away.x, away.z)
+	for i in 40:
+		await get_tree().process_frame
+		await _pv_save()
+	var it := InputEventAction.new()
+	it.action = "interact"
+	it.pressed = true
+	Input.parse_input_event(it)
+	await get_tree().process_frame
+	var it2 := InputEventAction.new()
+	it2.action = "interact"
+	it2.pressed = false
+	Input.parse_input_event(it2)
+	for i in 40:
+		await get_tree().process_frame
+		await _pv_save()
+	var touch := InputEventScreenTouch.new()
+	touch.index = 0
+	touch.position = Vector2(366.0, 25.0)
+	touch.pressed = true
+	Input.parse_input_event(touch)
+	await get_tree().process_frame
+	var up := InputEventScreenTouch.new()
+	up.index = 0
+	up.position = Vector2(366.0, 25.0)
+	up.pressed = false
+	Input.parse_input_event(up)
+	for i in 40:
+		await get_tree().process_frame
+		await _pv_save()
+	var menu: Node = get_tree().current_scene.find_child("PauseMenu", true, false)
+	var btn: Button = menu.find_child("Resume", true, false) if menu != null else null
+	if btn != null:
+		btn.emit_signal("pressed")
+	for i in 20:
+		await get_tree().process_frame
+		await _pv_save()
+	print("[PREVIEW] frames=%d in %s" % [_pv_n, dir])
+
+func _pv_save() -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	img.save_png("%s/f%04d.png" % [_pv_dir, _pv_n])
+	_pv_n += 1
