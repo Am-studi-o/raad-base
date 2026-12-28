@@ -15,7 +15,10 @@ const UNITS := [
 	{"id": "scout", "title": "Crow Scout", "height": 1.74, "stats": "res://enemy/stats_crow_scout.tres", "weapon": 0.85, "armour": Color(0.30, 0.34, 0.30), "prop": "quiver"},
 	{"id": "archer", "title": "Crow Archer", "height": 1.74, "stats": "res://enemy/stats_crow_archer.tres", "weapon": 0.70, "armour": Color(0.34, 0.30, 0.22), "prop": "bow"},
 	{"id": "mystic", "title": "Crow Mystic", "height": 2.14, "stats": "res://enemy/stats_crow_mystic.tres", "weapon": 1.10, "armour": Color(0.24, 0.22, 0.34), "prop": "staff"},
-	{"id": "vanguard", "title": "Crow Vanguard", "height": 2.30, "stats": "res://enemy/stats_crow_vanguard.tres", "weapon": 1.55, "armour": Color(0.42, 0.20, 0.18), "prop": "pauldrons"},
+	## The vanguard wears no prop: its shoulder plates hung above the body as two flat slabs that read
+	## as missing material in the moonlight (see the roof frame in STATE.md 98), and its armour colour
+	## already separates it from the other three.
+	{"id": "vanguard", "title": "Crow Vanguard", "height": 2.30, "stats": "res://enemy/stats_crow_vanguard.tres", "weapon": 1.55, "armour": Color(0.42, 0.20, 0.18), "prop": ""},
 ]
 const BASE_BODY_HEIGHT := 1.80
 
@@ -157,20 +160,6 @@ static func _prop(body: Node3D, kind: String, h: float) -> void:
 			gm.emission_energy_multiplier = 2.4
 			orb.material_override = gm
 			root.add_child(orb)
-		"pauldrons":
-			for sx in [-1.0, 1.0]:
-				var pl := MeshInstance3D.new()
-				var bm := BoxMesh.new()
-				bm.size = Vector3(0.26, 0.20, 0.34)
-				pl.mesh = bm
-				pl.position = Vector3(0.30 * sx, 1.34, 0.0)
-				pl.rotation_degrees = Vector3(0.0, 0.0, -18.0 * sx)
-				var pm := StandardMaterial3D.new()
-				pm.albedo_color = Color(0.40, 0.16, 0.14)
-				pm.metallic = 0.6
-				pm.roughness = 0.55
-				pl.material_override = pm
-				root.add_child(pl)
 
 
 static func _cyl(parent: Node3D, r: float, len: float, pos: Vector3, col: Color) -> MeshInstance3D:

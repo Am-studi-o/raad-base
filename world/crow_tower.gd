@@ -106,6 +106,10 @@ func _ready() -> void:
 			await _boss_shot(String(_arg("--bossshot")))
 			get_tree().quit(0)
 			return
+		if _arg("--matscan") != "":
+			await _mat_scan()
+			get_tree().quit(0)
+			return
 		if _arg("--chestcam") != "":
 			_chest_cam()
 	if _arg("--roofshot") != "":
@@ -1341,6 +1345,43 @@ func _boss_shot(path: String) -> void:
 	player.rotation.y = atan2(-face.x, -face.z)
 	for i in 20:
 		await get_tree().process_frame
+	if _arg("--hideboss") != "":
+		boss.visible = false
+		print("[BOSS] warden hidden for this frame")
+		for i in 6:
+			await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(path)
 	print("[BOSS] shot %s hero y=%.2f warden dist=%.2f" % [path, player.global_position.y, player.global_position.distance_to(boss.global_position)])
+
+## Every mesh under the warden, and whether it actually has a material. A mesh with none renders in
+## Godot's magenta, which is what showed up at its shoulder in the roof frame.
+func _mat_scan() -> void:
+	for i in 80:
+		await get_tree().process_frame
+	var boss: Node = find_child("CrowWarden", true, false)
+	if boss == null:
+		print("[MAT] no warden")
+		return
+	var stack: Array = [boss]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			var ov: Material = mi.material_override
+			var surf0: Material = null
+			if mi.mesh != null and mi.mesh.get_surface_count() > 0:
+				surf0 = mi.mesh.surface_get_material(0)
+			print("[MAT] MESH %s mesh=%s override=%s surface0=%s" % [
+				str(boss.get_path_to(mi)), str(mi.mesh.resource_path) if mi.mesh != null else "null",
+				ov.resource_path if ov != null else "null", surf0.resource_path if surf0 != null else "null"])
+		elif n is Sprite3D:
+			var sp := n as Sprite3D
+			print("[MAT] SPRITE %s tex=%s" % [str(boss.get_path_to(sp)), str(sp.texture != null)])
+		elif n is Label3D:
+			print("[MAT] LABEL3D %s" % str(boss.get_path_to(n)))
+		elif n is GeometryInstance3D:
+			print("[MAT] OTHER %s type=%s" % [str(boss.get_path_to(n)), n.get_class()])
+	get_tree().quit()
