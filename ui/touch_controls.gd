@@ -53,6 +53,8 @@ const KNOB_TOP := Color("#EBDCBB")
 const KNOB_BOTTOM := Color("#B9A583")
 const KNOB_EDGE := Color("#F6EACA")
 
+## The mouse is not a finger: it gets one index of its own so it can never collide with a touch.
+const MOUSE_POINTER := -100
 var move_touch := -1
 var look_touch := -1
 var stick_center := Vector2.ZERO
@@ -374,6 +376,19 @@ func _input(event: InputEvent) -> void:
 				queue_redraw()
 			if event.index == look_touch:
 				look_touch = -1
+	elif event is InputEventMouseButton:
+		## In a browser or on a desktop there is no touch device at all: every event here is a mouse,
+		## and the overlay used to ignore all of them, so the pause icon and the seven action buttons
+		## could not be pressed and the game could not be paused or attacked without a keyboard.
+		## emulate_touch_from_mouse was tried first and did not deliver the events to this node, so the
+		## hit test is shared instead: one pointer, one index, the same buttons.
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_mouse_down(mb.position)
+			elif button_touches.has(MOUSE_POINTER):
+				_release(button_touches[MOUSE_POINTER])
+				button_touches.erase(MOUSE_POINTER)
 	elif event is InputEventScreenDrag:
 		if event.index == move_touch:
 			_update_stick(event.position)
@@ -384,6 +399,28 @@ func _input(event: InputEvent) -> void:
 			if cam:
 				cam.rotation.y -= d.x * LOOK_SENS
 				cam.rotation.x = clamp(cam.rotation.x - d.y * LOOK_SENS, -0.8, 0.8)
+
+## A mouse press on the overlay: settings, pause, or one of the seven action buttons. The movement
+## stick and the look drag stay touch-only; a desktop player has WASD and the mouse camera.
+func _mouse_down(pos: Vector2) -> void:
+	var s := _ui_scale()
+	if pos.distance_to(_design_offset() + SETTINGS_AT * s) <= 18.0 * s:
+		settings_tapped.emit()
+		return
+	if pos.distance_to(_design_offset() + PAUSE_AT * s) <= 18.0 * s:
+		pause_tapped.emit()
+		return
+	var hit := ""
+	var best := INF
+	for bname in BTN_AT:
+		var d := pos.distance_to(_btn_pos(bname, s))
+		if d <= _hit_radius(bname, s) and d < best:
+			best = d
+			hit = bname
+	if hit != "":
+		button_touches[MOUSE_POINTER] = hit
+		_press(hit)
+
 
 func _update_stick(pos: Vector2) -> void:
 	var v := (pos - stick_center) / (STICK_RADIUS * _ui_scale())
