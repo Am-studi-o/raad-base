@@ -775,6 +775,14 @@ func _ready() -> void:
 		await _chest_test()
 		get_tree().quit(0)
 		return
+	if _arg("--walktest") != "":
+		await _walk_forward_test()
+		get_tree().quit(0)
+		return
+	if _arg("--potest") != "":
+		await _potion_empty_test()
+		get_tree().quit(0)
+		return
 	if _arg("--frameshot") != "":
 		await _frame_shot(String(_arg("--frameshot")), 60)
 		get_tree().quit(0)
@@ -4735,3 +4743,78 @@ func _chest_test() -> void:
 	var attacking: bool = player.get("busy") == true
 	print("[CHEST] village: sensor=%s opened=%s potion %d -> %d, walked %.2f m, busy=%s, busy_after_3s=%s, attacking=%s" % [
 		seen, str(chest.get("given")), before, after, moved, str(player.get("busy")), str(busy_late), str(attacking)])
+
+
+## Walks the hero forward from the spawn for three seconds. The chest now stands 1.9 m to his right and
+## 1.2 m ahead; if it or anything else stops him, the distance says so. Also reports whether he stays
+## on the ground and where he ends up relative to the chest.
+func _walk_forward_test() -> void:
+	for i in 60:
+		await get_tree().process_frame
+	var p0: Vector3 = player.global_position
+	var ev := InputEventAction.new()
+	ev.action = "move_up"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	var min_y := p0.y
+	var max_y := p0.y
+	for i in 90:
+		await get_tree().process_frame
+		min_y = minf(min_y, player.global_position.y)
+		max_y = maxf(max_y, player.global_position.y)
+	var ev2 := InputEventAction.new()
+	ev2.action = "move_up"
+	ev2.pressed = false
+	Input.parse_input_event(ev2)
+	var p1: Vector3 = player.global_position
+	var to_chest := -1.0
+	if chest != null:
+		to_chest = p1.distance_to(chest.global_position)
+	print("[WALK] moved %.2f m in 3 s, y %.3f -> %.3f (min %.3f max %.3f), from %s to %s, chest %.2f m away" % [
+		Vector2(p1.x - p0.x, p1.z - p0.z).length(), p0.y, p1.y, min_y, max_y,
+		str(p0), str(p1), to_chest])
+
+
+## Pressing the potion button with nothing left. The inventory emits item_used(null) in that case, and
+## the question is whether the hero's state survives it: a refused drink must not leave him busy, or the
+## player is stuck the moment his flasks run out.
+func _potion_empty_test() -> void:
+	for i in 60:
+		await get_tree().process_frame
+	var inv = player.get("inventory_system")
+	if inv == null:
+		print("[POT0] no inventory")
+		return
+	var arr: Array = inv.get("inventory")
+	arr[0].count = 0
+	inv.emit_signal("inventory_updated", arr)
+	for i in 10:
+		await get_tree().process_frame
+	var ev := InputEventAction.new()
+	ev.action = "use_item"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await get_tree().process_frame
+	var ev2 := InputEventAction.new()
+	ev2.action = "use_item"
+	ev2.pressed = false
+	Input.parse_input_event(ev2)
+	for i in 30:
+		await get_tree().process_frame
+	var busy_mid: bool = player.get("busy") == true
+	for i in 90:
+		await get_tree().process_frame
+	var busy_late: bool = player.get("busy") == true
+	var p0: Vector3 = player.global_position
+	var mv := InputEventAction.new()
+	mv.action = "move_up"
+	mv.pressed = true
+	Input.parse_input_event(mv)
+	for i in 30:
+		await get_tree().process_frame
+	var mv2 := InputEventAction.new()
+	mv2.action = "move_up"
+	mv2.pressed = false
+	Input.parse_input_event(mv2)
+	print("[POT0] count=%d, busy right after=%s, busy 3 s later=%s, walked %.2f m" % [
+		int(arr[0].count), str(busy_mid), str(busy_late), player.global_position.distance_to(p0)])
