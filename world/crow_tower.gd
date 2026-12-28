@@ -109,6 +109,8 @@ func _ready() -> void:
 			_victory_shot(String(_arg("--victoryshot")))
 		if _arg("--victoryrestart") != "":
 			_victory_restart_test()
+		if _arg("--bossdps") != "":
+			_boss_dps()
 		if _arg("--bosstest") != "":
 			_boss_test()
 		if _arg("--bossshot") != "":
@@ -1549,3 +1551,63 @@ func _victory_restart_test() -> void:
 	print("[VRESTART] card up, button=%s paused=%s" % [str(btn != null), str(get_tree().paused)])
 	_victory_restart_seen = true
 	btn.emit_signal("pressed")
+
+## What the last fight actually costs the player: stand the hero in the warden's reach, do not swing,
+## and log every hit the warden lands with the gap between them, until the hero would die.
+func _boss_dps() -> void:
+	for i in 60:
+		await get_tree().process_frame
+	var boss: Node3D = find_child("CrowWarden", true, false)
+	if boss == null:
+		print("[BDPS] no warden")
+		get_tree().quit()
+		return
+	player.global_position = Vector3(0.0, ROOF_Y + 0.6, 3.0)
+	player.rotation.y = 0.0
+	var phs = player.get("health_system")
+	var max_hp := int(phs.get("total_health"))
+	var last_hp := int(phs.get("current_health"))
+	print("[BDPS] hero max=%d at start=%d, warden max=%d" % [
+		max_hp, last_hp, int((boss.get("health_system")).get("total_health"))])
+	## The enemy's spawn grace is 6 s of wall clock, not game time, and a headless run covers 80 s of
+	## game time in a few seconds of wall clock. Without this wait the warden never wakes up inside
+	## the test window and the fight reads as "it never attacks".
+	var wall0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - wall0 < 7000:
+		await get_tree().process_frame
+	var t := 0.0
+	var series: Array[int] = []
+	var gaps: Array[float] = []
+	var last_hit_t := -1.0
+	var last_state := -1
+	var changes: Array[String] = []
+	for i in 2400:
+		await get_tree().process_frame
+		t += 1.0 / 30.0
+		if not is_instance_valid(boss):
+			break
+		var now := int(phs.get("current_health"))
+		if now < last_hp:
+			series.append(now)
+			if last_hit_t >= 0.0:
+				gaps.append(snappedf(t - last_hit_t, 0.01))
+			last_hit_t = t
+			last_hp = now
+		if is_instance_valid(boss):
+			var st_now := int(boss.get("current_state"))
+			if st_now != last_state:
+				changes.append("%.1f:s%d" % [t, st_now])
+				last_state = st_now
+		if i % 300 == 0 and is_instance_valid(boss):
+			print("[BDPS] t=%.1f warden state=%d dist=%.2f hero=%d" % [
+				t, int(boss.get("current_state")), player.global_position.distance_to(boss.global_position), now])
+		if now <= 0:
+			break
+	print("[BDPS] attack_len=%.2f cooldown=%.2f dmg_cfg=%.1f" % [
+		float(boss.get("_attack_len")), float(boss.get("attack_cooldown")),
+		float(load("res://combat/combat_config.gd").ENEMY_DAMAGE)])
+	print("[BDPS] state changes=%s" % str(changes))
+	print("[BDPS] hits taken=%d series=%s" % [series.size(), str(series)])
+	print("[BDPS] gaps between hits=%s" % str(gaps))
+	print("[BDPS] hero died after %.2f s of standing in reach" % t if last_hp <= 0 else "[BDPS] hero survived %.2f s" % t)
+	get_tree().quit()
