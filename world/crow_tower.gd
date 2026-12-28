@@ -100,8 +100,18 @@ func _ready() -> void:
 			_crow_hurt_test()
 		if _arg("--wavetest") != "":
 			_wave_test()
+		if _arg("--bosstest") != "":
+			_boss_test()
+		if _arg("--bossshot") != "":
+			await _boss_shot(String(_arg("--bossshot")))
+			get_tree().quit(0)
+			return
 		if _arg("--chestcam") != "":
 			_chest_cam()
+	if _arg("--roofshot") != "":
+		await _roof_shot(String(_arg("--roofshot")))
+		get_tree().quit(0)
+		return
 	var shot := _arg("--shot")
 	if shot != "":
 		## --shotat=<seconds> holds the capture back: a fight needs time to happen before the frame is
@@ -764,6 +774,8 @@ func _build() -> void:
 		t.scale = Vector3(s, s, s)
 		var ab2 := _aabb(t)
 		t.position = Vector3(0.0, -ab2.position.y, 0.0)
+		_log.append("tower aabb size=%.2f,%.2f,%.2f pos=%.2f,%.2f,%.2f" % [
+			ab2.size.x, ab2.size.y, ab2.size.z, ab2.position.x, ab2.position.y, ab2.position.z])
 		## The file's own material is a dark navy that reads as one black mass under a night moon.
 		## It is re-dressed in the village's stone so the tower is built from the same rock as the
 		## walls it stands in, and the courses, the corbels and the door surround all show.
@@ -794,6 +806,7 @@ func _build() -> void:
 		var y := 0.28 * float(i + 1)
 		_box("Step%d" % i, Vector3(9.0, 0.28, 1.1), Vector3(0.0, y * 0.5, 12.5 - 1.1 * float(i)), wall)
 	_log.append("road 8x46 court 26 steps=%d" % steps)
+	_build_roof()
 
 	## Patrol markers: the path the crow army will walk. They are markers only - this stage owns
 	## ground and routes, the enemy army owns bodies and combat.
@@ -1167,3 +1180,167 @@ func _wave_test() -> void:
 			positions.append(str(b.global_position.round()))
 	print("[WAVE] after clearing wave 1: alive=%d wave=%d at %s" % [alive, _wave, str(positions)])
 	get_tree().quit()
+
+## Look at the top of the tower from outside and above: whether the roof is a floor the hero could
+## stand on is the question that decides how a boss gets up there.
+func _roof_shot(path: String) -> void:
+	for i in 60:
+		await get_tree().process_frame
+	var cam := Camera3D.new()
+	add_child(cam)
+	cam.global_position = Vector3(16.0, 34.0, 22.0)
+	cam.look_at(Vector3(0.0, 24.0, 0.0), Vector3.UP)
+	cam.current = true
+	for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		if n != null and is_instance_valid(n) and n is CanvasItem:
+			(n as CanvasItem).visible = false
+	for n in get_tree().root.find_children("*", "Control", true, false):
+		if n != null and is_instance_valid(n) and n is CanvasItem:
+			(n as CanvasItem).visible = false
+	for i in 20:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	print("[ROOF] shot ", path)
+
+## The tower's top is a battlemented floor at about 25 m (the AABB tops out at 25.83 with the flagpole).
+## A cylinder collider just under it gives the roof something to stand on, and the climb interactable at
+## the door is the way up; without both, a boss up there could neither stand nor be reached.
+const ROOF_Y := 24.9
+const ROOF_R := 5.6
+const STAIR_SCRIPT := preload("res://world/tower_stair.gd")
+
+func _build_roof() -> void:
+	var roof := StaticBody3D.new()
+	roof.name = "RoofFloor"
+	var cs := CollisionShape3D.new()
+	var sh := CylinderShape3D.new()
+	sh.radius = ROOF_R
+	sh.height = 0.4
+	cs.shape = sh
+	roof.add_child(cs)
+	add_child(roof)
+	roof.global_position = Vector3(0.0, ROOF_Y, 0.0)
+	## The climb: a stone block at the door, on the road side, so it reads as something to use.
+	var stair: StaticBody3D = STAIR_SCRIPT.new()
+	stair.name = "TowerStair"
+	var scs := CollisionShape3D.new()
+	var ssh := BoxShape3D.new()
+	## Tall enough for the hero's own interact cast to hit it: that cast leaves his origin 1 m up and
+	## runs 1.5 m forward, so a waist-high block sat under it and the sensor found nothing.
+	ssh.size = Vector3(1.8, 2.6, 1.2)
+	scs.shape = ssh
+	stair.add_child(scs)
+	var mesh := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(1.8, 2.6, 1.2)
+	mesh.mesh = bm
+	mesh.material_override = _mat_tiled(PBR_SET_WALL, 0.075, 0.52, 0.92)
+	stair.add_child(mesh)
+	add_child(stair)
+	stair.global_position = Vector3(0.0, 1.3, 8.6)
+	stair.set("player", player)
+	## Landed a couple of metres from the warden, not on top of it: arriving inside its capsule would
+	## push the hero off the roof on the first frame.
+	stair.set("target", Vector3(0.0, ROOF_Y + 0.6, 2.8))
+	## The warden: the vanguard, scaled up and given three times its health, standing on the roof where
+	## the second wave's noise draws the player up. Its own detect range is short so it waits up there
+	## instead of walking off the edge the moment the level loads.
+	var boss := CROW_UNITS.spawn(self, 3, Vector3(0.0, ROOF_Y + 0.8, 0.0), 0.0)
+	boss.name = "CrowWarden"
+	var hs = boss.get("health_system")
+	if hs != null:
+		hs.set("total_health", 420)
+		hs.set("current_health", 420)
+	boss.set("detect_range", 6.0)
+	boss.set("combat_range", 2.6)
+	var body := boss.get_node_or_null("mannyquin") as Node3D
+	if body != null:
+		body.scale = body.scale * 1.3
+	print("[BOSS] warden on the roof hp=420 at ", boss.global_position)
+	_log.append("roof floor r=%.1f y=%.1f, climb block at the door, warden hp=420" % [ROOF_R, ROOF_Y])
+
+## The way up and the fight up there, in one run: stand at the block, press interact, check the hero is
+## on the roof, then hit the warden and read its health.
+func _boss_test() -> void:
+	for i in 80:
+		await get_tree().process_frame
+	var stair: Node3D = find_child("TowerStair", true, false)
+	var boss: Node3D = find_child("CrowWarden", true, false)
+	if stair == null or boss == null:
+		print("[BOSS] stair=%s boss=%s" % [str(stair != null), str(boss != null)])
+		get_tree().quit()
+		return
+	player.global_position = Vector3(stair.global_position.x, 0.4, stair.global_position.z + 1.3)
+	player.rotation.y = 0.0
+	for i in 25:
+		await get_tree().process_frame
+	var seen := "none"
+	if player.get("interactable") != null:
+		seen = str(player.get("interactable").name)
+	var ev := InputEventAction.new()
+	ev.action = "interact"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await get_tree().process_frame
+	var ev2 := InputEventAction.new()
+	ev2.action = "interact"
+	ev2.pressed = false
+	Input.parse_input_event(ev2)
+	for i in 45:
+		await get_tree().process_frame
+	print("[BOSS] sensor=%s hero at y=%.2f on_floor=%s, warden hp=%d dist=%.2f" % [
+		seen, player.global_position.y, str(player.is_on_floor()),
+		int((boss.get("health_system")).get("current_health")),
+		player.global_position.distance_to(boss.global_position)])
+	var hp_before := int((boss.get("health_system")).get("current_health"))
+	for k in 3:
+		var f0: Vector3 = -player.global_transform.basis.z
+		f0.y = 0.0
+		if f0.length() > 0.01:
+			boss.global_position = player.global_position + f0.normalized() * 1.5
+		var at := InputEventAction.new()
+		at.action = "use_weapon_light"
+		at.pressed = true
+		Input.parse_input_event(at)
+		await get_tree().process_frame
+		var at2 := InputEventAction.new()
+		at2.action = "use_weapon_light"
+		at2.pressed = false
+		Input.parse_input_event(at2)
+		for i in 45:
+			await get_tree().process_frame
+	print("[BOSS] warden hp %d -> %d after 3 swings" % [hp_before, int((boss.get("health_system")).get("current_health"))])
+	get_tree().quit()
+
+## The fight as the player sees it: climb up, turn to the warden, take the frame.
+func _boss_shot(path: String) -> void:
+	for i in 80:
+		await get_tree().process_frame
+	var stair: Node3D = find_child("TowerStair", true, false)
+	var boss: Node3D = find_child("CrowWarden", true, false)
+	if stair == null or boss == null:
+		print("[BOSS] missing stair or warden")
+		return
+	player.global_position = Vector3(stair.global_position.x, 0.4, stair.global_position.z + 1.3)
+	player.rotation.y = 0.0
+	for i in 25:
+		await get_tree().process_frame
+	var ev := InputEventAction.new()
+	ev.action = "interact"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await get_tree().process_frame
+	var ev2 := InputEventAction.new()
+	ev2.action = "interact"
+	ev2.pressed = false
+	Input.parse_input_event(ev2)
+	for i in 40:
+		await get_tree().process_frame
+	var face: Vector3 = boss.global_position - player.global_position
+	player.rotation.y = atan2(-face.x, -face.z)
+	for i in 20:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	print("[BOSS] shot %s hero y=%.2f warden dist=%.2f" % [path, player.global_position.y, player.global_position.distance_to(boss.global_position)])

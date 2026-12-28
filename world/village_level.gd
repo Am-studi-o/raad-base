@@ -4692,7 +4692,9 @@ func _chest_test() -> void:
 	away.y = 0.0
 	away = away.normalized() if away.length() > 0.5 else Vector3(0, 0, 1)
 	player.global_position = chest.global_position + away * 1.2
-	player.rotation.y = atan2(-away.x, -away.z)
+	## Face the chest: forward is -basis.z, so the yaw that points the hero at it is atan2(away.x, away.z)
+	## where `away` runs from the chest out to the hero.
+	player.rotation.y = atan2(away.x, away.z)
 	for i in 25:
 		await get_tree().process_frame
 	var seen := "none"

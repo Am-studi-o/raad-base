@@ -12,7 +12,11 @@ func _ready():
 	player.sensor_cast = self
 	collision_mask = 9
 	position = Vector3.UP
-	target_position = Vector3(0,0,1.5)
+	## Forward is -Z in this project: the movement code turns the body toward its input with
+	## atan2(-x, -z) and the walk test moves the hero along -basis.z. The template cast +Z, which is
+	## behind the hero - measured in the village, the chest was only found when he stood with his back
+	## to it (yaw 3.14 from the front, nothing at yaw 0).
+	target_position = Vector3(0, 0, -1.5)
 
 
 
