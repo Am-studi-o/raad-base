@@ -803,6 +803,10 @@ func _ready() -> void:
 		await _preview(String(_arg("--preview")))
 		get_tree().quit(0)
 		return
+	if _arg("--perf") != "":
+		await _perf()
+		get_tree().quit(0)
+		return
 	if _arg("--pauseshot") != "":
 		await _pause_shot(String(_arg("--pauseshot")))
 		get_tree().quit(0)
@@ -5125,3 +5129,23 @@ func _pv_save() -> void:
 	var img := get_viewport().get_texture().get_image()
 	img.save_png("%s/f%04d.png" % [_pv_dir, _pv_n])
 	_pv_n += 1
+
+## The same frame cost readout as the tower's --perf: draw calls and primitives are device-independent.
+func _perf() -> void:
+	for i in 90:
+		await get_tree().process_frame
+	var calls := int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	var objs := int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME))
+	var prims := int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	var nodes := int(get_tree().get_node_count())
+	var meshes := 0
+	var lights := 0
+	var shadowed := 0
+	for n in get_tree().root.find_children("*", "MeshInstance3D", true, false):
+		meshes += 1
+	for l in get_tree().root.find_children("*", "Light3D", true, false):
+		lights += 1
+		if (l as Light3D).shadow_enabled:
+			shadowed += 1
+	print("[PERF] village draw_calls=%d objects=%d primitives=%d nodes=%d meshes=%d lights=%d shadowed=%d" % [
+		calls, objs, prims, nodes, meshes, lights, shadowed])

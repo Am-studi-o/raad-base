@@ -111,6 +111,10 @@ func _ready() -> void:
 			_victory_restart_test()
 		if _arg("--bossdps") != "":
 			_boss_dps()
+		if _arg("--rooffall") != "":
+			_roof_fall()
+		if _arg("--perf") != "":
+			_perf()
 		if _arg("--bosstest") != "":
 			_boss_test()
 		if _arg("--bossshot") != "":
@@ -1610,4 +1614,60 @@ func _boss_dps() -> void:
 	print("[BDPS] hits taken=%d series=%s" % [series.size(), str(series)])
 	print("[BDPS] gaps between hits=%s" % str(gaps))
 	print("[BDPS] hero died after %.2f s of standing in reach" % t if last_hp <= 0 else "[BDPS] hero survived %.2f s" % t)
+	get_tree().quit()
+
+## Walk off the roof and see where the hero ends up. The roof platform is a 5.6 m disc on a tower
+## whose shell is 16.8 m across, so the edge is a drop into the shell, not onto the ground outside.
+func _roof_fall() -> void:
+	for i in 60:
+		await get_tree().process_frame
+	player.global_position = Vector3(4.2, ROOF_Y + 0.7, 0.0)
+	player.rotation.y = -PI * 0.5
+	for i in 20:
+		await get_tree().process_frame
+	print("[FALL] start y=%.2f pos=%s on_floor=%s" % [
+		player.global_position.y, str(player.global_position), str(player.is_on_floor())])
+	var walk := InputEventAction.new()
+	walk.action = "move_right"
+	walk.pressed = true
+	Input.parse_input_event(walk)
+	var marks: Array[String] = []
+	for i in 240:
+		await get_tree().process_frame
+		if i % 30 == 0:
+			marks.append("%.1fs y=%.2f pos=(%.1f,%.1f)" % [
+				i / 30.0, player.global_position.y, player.global_position.x, player.global_position.z])
+	var rel := InputEventAction.new()
+	rel.action = "move_right"
+	rel.pressed = false
+	Input.parse_input_event(rel)
+	for i in 30:
+		await get_tree().process_frame
+	print("[FALL] marks=%s" % str(marks))
+	var p := player.global_position
+	var inside := absf(p.x) < 8.4 and absf(p.z) < 8.0 and p.y < 24.0
+	print("[FALL] end y=%.2f pos=%s on_floor=%s inside_tower_shell=%s dead=%s" % [
+		p.y, str(p), str(player.is_on_floor()), str(inside), str(player.get("is_dead"))])
+	get_tree().quit()
+
+## What the stage costs the GPU per frame. Draw calls and primitives are the same number on a phone as
+## on this box; the frame rate here is software GL and means nothing.
+func _perf() -> void:
+	for i in 90:
+		await get_tree().process_frame
+	var calls := int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	var objs := int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME))
+	var prims := int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	var nodes := int(get_tree().get_node_count())
+	var meshes := 0
+	var lights := 0
+	var shadowed := 0
+	for n in get_tree().root.find_children("*", "MeshInstance3D", true, false):
+		meshes += 1
+	for l in get_tree().root.find_children("*", "Light3D", true, false):
+		lights += 1
+		if (l as Light3D).shadow_enabled:
+			shadowed += 1
+	print("[PERF] tower draw_calls=%d objects=%d primitives=%d nodes=%d meshes=%d lights=%d shadowed=%d" % [
+		calls, objs, prims, nodes, meshes, lights, shadowed])
 	get_tree().quit()
