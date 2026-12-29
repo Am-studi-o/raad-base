@@ -1682,7 +1682,7 @@ func _fuzz() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261229
 	var held := ""
-	for i in 3600:
+	for i in 9000:
 		await get_tree().process_frame
 		if player == null or not is_instance_valid(player):
 			print("[FUZZ] player gone at frame %d" % i)
@@ -1700,6 +1700,12 @@ func _fuzz() -> void:
 			Input.parse_input_event(p)
 		if i % 45 == 0 and is_instance_valid(player):
 			player.rotation.y = rng.randf_range(-PI, PI)
+		if i % 900 == 0:
+			print("[FUZZ] t=%ds nodes=%d orphan=%d mem=%.1fMB objects=%d" % [
+				i / 30, int(get_tree().get_node_count()),
+				int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)),
+				Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0,
+				int(Performance.get_monitor(Performance.OBJECT_COUNT))])
 	print("[FUZZ] hero=%s dead=%s" % [
 		str(player.global_position if player != null and is_instance_valid(player) else Vector3.ZERO),
 		str(player.get("is_dead") if player != null and is_instance_valid(player) else "gone")])
