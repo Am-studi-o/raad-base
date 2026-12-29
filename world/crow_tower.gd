@@ -115,6 +115,8 @@ func _ready() -> void:
 			_roof_fall()
 		if _arg("--perf") != "":
 			_perf()
+		if _arg("--fuzz") != "":
+			_fuzz()
 		if _arg("--bosstest") != "":
 			_boss_test()
 		if _arg("--bossshot") != "":
@@ -1670,4 +1672,35 @@ func _perf() -> void:
 			shadowed += 1
 	print("[PERF] tower draw_calls=%d objects=%d primitives=%d nodes=%d meshes=%d lights=%d shadowed=%d" % [
 		calls, objs, prims, nodes, meshes, lights, shadowed])
+	get_tree().quit()
+
+## Random input for two minutes of game time, to find the crashes a hand-written test never asks for:
+## swinging at nothing, dying mid-swing, opening the chest while being hit, jumping into the stair.
+func _fuzz() -> void:
+	var acts := ["move_up", "move_down", "move_left", "move_right", "use_weapon_light",
+		"jump", "dodge_dash", "interact", "use_gadget_light", "use_item", "strafe_target"]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261229
+	var held := ""
+	for i in 3600:
+		await get_tree().process_frame
+		if player == null or not is_instance_valid(player):
+			print("[FUZZ] player gone at frame %d" % i)
+			break
+		if i % 12 == 0:
+			if held != "":
+				var r := InputEventAction.new()
+				r.action = held
+				r.pressed = false
+				Input.parse_input_event(r)
+			held = acts[rng.randi() % acts.size()]
+			var p := InputEventAction.new()
+			p.action = held
+			p.pressed = true
+			Input.parse_input_event(p)
+		if i % 45 == 0 and is_instance_valid(player):
+			player.rotation.y = rng.randf_range(-PI, PI)
+	print("[FUZZ] hero=%s dead=%s" % [
+		str(player.global_position if player != null and is_instance_valid(player) else Vector3.ZERO),
+		str(player.get("is_dead") if player != null and is_instance_valid(player) else "gone")])
 	get_tree().quit()
