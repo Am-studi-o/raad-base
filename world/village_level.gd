@@ -815,6 +815,10 @@ func _ready() -> void:
 		await _ui_check(String(_arg("--uicheck")))
 		get_tree().quit(0)
 		return
+	if _arg("--touchtest") != "":
+		await _touch_test()
+		get_tree().quit(0)
+		return
 	if _arg("--mousecredits") != "":
 		await _mouse_credits()
 		get_tree().quit(0)
@@ -5262,3 +5266,82 @@ func _ui_check(size_arg: String) -> void:
 	var band_w: float = 390.0 * s
 	print("[UIC] window=%s scale=%.3f band=%.0f px of %.0f (%.0f%%), attack btn at %s, stick at %s" % [
 		str(vp), s, band_w, vp.x, 100.0 * band_w / vp.x, str(attack.round()), str(stick.round())])
+
+## The phone's own input: a finger on an on-screen button. The overlay's action buttons only ever run
+## through `_press` -> `_send_action`, and a keyboard test never touches that path.
+func _touch_test() -> void:
+	for i in 60:
+		await get_tree().process_frame
+	var tc: Node = get_node_or_null("/root/TouchControls")
+	if tc == null:
+		print("[TOUCH] no overlay")
+		return
+	var s: float = float(tc.call("_ui_scale"))
+	var off: Vector2 = tc.call("_design_offset")
+	var tap := func(at: Vector2) -> void:
+		var press := InputEventScreenTouch.new()
+		press.index = 0
+		press.position = at
+		press.pressed = true
+		Input.parse_input_event(press)
+		for i in 2:
+			await get_tree().process_frame
+		var up := InputEventScreenTouch.new()
+		up.index = 0
+		up.position = at
+		up.pressed = false
+		Input.parse_input_event(up)
+		for i in 3:
+			await get_tree().process_frame
+	## 1. The sword.
+	var before := int(player.get("current_state"))
+	await tap.call(off + Vector2(320.0, 726.0) * s)
+	var mid := int(player.get("current_state"))
+	var busy_attack: bool = player.get("busy") == true
+	for i in 40:
+		await get_tree().process_frame
+	## 2. The chest, through the same button.
+	var opened_before := str(chest.get("given")) if chest != null else "no chest"
+	var inv = player.get("inventory_system")
+	var potions := -1
+	if inv != null:
+		var arr: Array = inv.get("inventory")
+		if not arr.is_empty():
+			potions = int(arr[0].count)
+	print("[TOUCH] attack tap: state %d -> %d (busy=%s); chest before=%s potions=%d" % [
+		before, mid, str(busy_attack), opened_before, potions])
+	if chest != null:
+		## A full flask refuses the chest (--chestfull), so drink one first or the tap proves nothing.
+		var drink := InputEventAction.new()
+		drink.action = "use_item"
+		drink.pressed = true
+		Input.parse_input_event(drink)
+		await get_tree().process_frame
+		var drink2 := InputEventAction.new()
+		drink2.action = "use_item"
+		drink2.pressed = false
+		Input.parse_input_event(drink2)
+		for i in 40:
+			await get_tree().process_frame
+		if inv != null:
+			var arrd: Array = inv.get("inventory")
+			if not arrd.is_empty():
+				potions = int(arrd[0].count)
+		var away: Vector3 = player.global_position - chest.global_position
+		away.y = 0.0
+		away = away.normalized() if away.length() > 0.5 else Vector3(0, 0, 1)
+		player.global_position = chest.global_position + away * 1.2
+		player.rotation.y = atan2(away.x, away.z)
+		for i in 25:
+			await get_tree().process_frame
+		var lit: bool = tc.get("interact_ready") == true
+		await tap.call(off + Vector2(210.0, 618.0) * s)
+		for i in 45:
+			await get_tree().process_frame
+		var after := -1
+		if inv != null:
+			var arr2: Array = inv.get("inventory")
+			if not arr2.is_empty():
+				after = int(arr2[0].count)
+		print("[TOUCH] interact tap: button lit=%s chest opened=%s potions %d -> %d" % [
+			str(lit), str(chest.get("given")), potions, after])
