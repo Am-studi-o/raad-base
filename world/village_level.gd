@@ -819,6 +819,8 @@ func _ready() -> void:
 		await _touch_test()
 		get_tree().quit(0)
 		return
+	if _arg("--playthrough") != "" and not playthrough:
+		_playthrough_start()
 	if _arg("--mousecredits") != "":
 		await _mouse_credits()
 		get_tree().quit(0)
@@ -5345,3 +5347,22 @@ func _touch_test() -> void:
 				after = int(arr2[0].count)
 		print("[TOUCH] interact tap: button lit=%s chest opened=%s potions %d -> %d" % [
 			str(lit), str(chest.get("given")), potions, after])
+
+## One run through the whole game: village -> gate -> tower (waves, roof, warden) -> back through the
+## gate. Each stage is a scene change, so the flag lives on the scripts and survives the reload.
+static var playthrough := false
+static var playthrough_steps: Array[String] = []
+
+func _playthrough_start() -> void:
+	playthrough = true
+	await get_tree().create_timer(1.5).timeout
+	playthrough_steps.append("village spawned, hero at %s" % str(player.global_position.round()))
+	print("[PLAY] 1 village: hero at %s, chest=%s" % [str(player.global_position.round()),
+		str(chest != null)])
+	var portal := get_node_or_null("GatePortal") as Area3D
+	if portal == null:
+		print("[PLAY] no gate")
+		return
+	player.global_position = portal.global_position + Vector3(0.0, -1.6, 0.0)
+	print("[PLAY] 2 hero on the gate; waiting for the tower to load")
+	load("res://world/crow_tower.gd").set("playthrough", true)

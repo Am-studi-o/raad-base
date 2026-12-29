@@ -55,6 +55,8 @@ static var _death_test_seen_restart := false
 ## read the far side is the fresh scene's _ready.
 static var _victory_restart_seen := false
 var _hb := 0
+## Set by the village before the gate hands the player over; the run continues here.
+static var playthrough := false
 
 
 func _ready() -> void:
@@ -117,6 +119,8 @@ func _ready() -> void:
 			_perf()
 		if _arg("--fuzz") != "":
 			_fuzz()
+		if playthrough:
+			_playthrough_tower()
 		if _arg("--bosstest") != "":
 			_boss_test()
 		if _arg("--bossshot") != "":
@@ -1355,6 +1359,10 @@ func _boss_shot(path: String) -> void:
 	player.rotation.y = 0.0
 	for i in 25:
 		await get_tree().process_frame
+	print("[PLAY] 4c stair at %s, hero at %s, sensor=%s, floor=%s" % [
+		str(stair.global_position.round()), str(player.global_position.round()),
+		str(player.get("interactable").name) if player.get("interactable") != null else "none",
+		str(player.is_on_floor())])
 	var ev := InputEventAction.new()
 	ev.action = "interact"
 	ev.pressed = true
@@ -1710,3 +1718,91 @@ func _fuzz() -> void:
 		str(player.global_position if player != null and is_instance_valid(player) else Vector3.ZERO),
 		str(player.get("is_dead") if player != null and is_instance_valid(player) else "gone")])
 	get_tree().quit()
+
+## The tower half of the playthrough: clear wave 1, let wave 2 arrive, climb, kill the warden, take the
+## end card, then walk back through the gate.
+func _playthrough_tower() -> void:
+	for i in 60:
+		await get_tree().process_frame
+	print("[PLAY] 3 tower loaded: wave=%d units=%d hero at %s" % [
+		_wave, _army_units.size(), str(player.global_position.round())])
+	for u in _army_units:
+		if is_instance_valid(u) and u.get("health_system") != null:
+			(u.get("health_system") as Node).call("take_damage", 999)
+	for i in 120:
+		await get_tree().process_frame
+	print("[PLAY] 4 wave 1 cleared: wave=%d alive=%d" % [_wave, _army_units.size()])
+	## Wave 2 chases the hero down the road; a crow that lands a hit leaves him in HURT and the
+	## interact press below is dropped (the player's own _input only acts in FREE). Clear them first.
+	for u in _army_units:
+		if is_instance_valid(u) and u.get("health_system") != null:
+			(u.get("health_system") as Node).call("take_damage", 999)
+	for i in 90:
+		await get_tree().process_frame
+	print("[PLAY] 4b wave 2 cleared, hero hp=%d busy=%s" % [
+		int((player.get("health_system") as Node).get("current_health")), str(player.get("busy"))])
+	var stair: Node3D = find_child("TowerStair", true, false)
+	var boss: Node3D = find_child("CrowWarden", true, false)
+	if stair == null or boss == null:
+		print("[PLAY] missing stair or warden")
+		get_tree().quit()
+		return
+	player.global_position = Vector3(stair.global_position.x, 0.4, stair.global_position.z + 1.3)
+	player.rotation.y = 0.0
+	for i in 25:
+		await get_tree().process_frame
+	print("[PLAY] 4c stair at %s, hero at %s, sensor=%s, floor=%s, dist=%.2f, state=%d busy=%s" % [
+		str(stair.global_position.round()), str(player.global_position.round()),
+		str(player.get("interactable").name) if player.get("interactable") != null else "none",
+		str(player.is_on_floor()), player.global_position.distance_to(stair.global_position),
+		int(player.get("current_state")), str(player.get("busy"))])
+	## Press it on three separate frames: the sensor's ray is 1.5 m and the hero slides a few
+	## centimetres on the step between frames, so one press can land where `interactable` is clear.
+	for k in 3:
+		var seen: String = str(player.get("interactable").name) if player.get("interactable") != null else "none"
+		var ev := InputEventAction.new()
+		ev.action = "interact"
+		ev.pressed = true
+		Input.parse_input_event(ev)
+		await get_tree().process_frame
+		var ev2 := InputEventAction.new()
+		ev2.action = "interact"
+		ev2.pressed = false
+		Input.parse_input_event(ev2)
+		for i in 10:
+			await get_tree().process_frame
+		print("[PLAY] 4d press %d sensor=%s hero y=%.2f" % [k, seen, player.global_position.y])
+		if player.global_position.y > 20.0:
+			break
+	for i in 45:
+		await get_tree().process_frame
+	print("[PLAY] 5 climbed: hero y=%.2f on_floor=%s, warden hp=%d dist=%.2f" % [
+		player.global_position.y, str(player.is_on_floor()),
+		int((boss.get("health_system")).get("current_health")),
+		player.global_position.distance_to(boss.global_position)])
+	var hs = boss.get("health_system")
+	hs.set("current_health", 20)
+	var f0: Vector3 = -player.global_transform.basis.z
+	f0.y = 0.0
+	boss.global_position = player.global_position + f0.normalized() * 1.5
+	var at := InputEventAction.new()
+	at.action = "use_weapon_light"
+	at.pressed = true
+	Input.parse_input_event(at)
+	await get_tree().process_frame
+	var at2 := InputEventAction.new()
+	at2.action = "use_weapon_light"
+	at2.pressed = false
+	Input.parse_input_event(at2)
+	for i in 130:
+		await get_tree().process_frame
+	var card: Node = find_child("VictoryCard", true, false)
+	print("[PLAY] 6 warden down: card=%s paused=%s hero y=%.2f" % [
+		str(card != null and is_instance_valid(card) and (card as CanvasLayer).visible),
+		str(get_tree().paused), player.global_position.y])
+	## The end card pauses the tree; the walk back is the stage's own return check at the road's end.
+	get_tree().paused = false
+	if card != null and is_instance_valid(card):
+		(card as CanvasLayer).visible = false
+	player.global_position = Vector3(0.0, 0.4, 46.5)
+	print("[PLAY] 7 hero on the return road; waiting for the village")
