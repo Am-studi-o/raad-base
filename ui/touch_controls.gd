@@ -404,10 +404,15 @@ func _input(event: InputEvent) -> void:
 ## stick and the look drag stay touch-only; a desktop player has WASD and the mouse camera.
 func _mouse_down(pos: Vector2) -> void:
 	var s := _ui_scale()
+	## The mouse is also the hero's sword: `use_weapon_light` is bound to the left button. A click that
+	## lands on the overlay must not swing as well, so a hit is marked handled and the player's own
+	## `_input` never sees it. A click on the world is left alone and still attacks.
 	if pos.distance_to(_design_offset() + SETTINGS_AT * s) <= 18.0 * s:
+		get_viewport().set_input_as_handled()
 		settings_tapped.emit()
 		return
 	if pos.distance_to(_design_offset() + PAUSE_AT * s) <= 18.0 * s:
+		get_viewport().set_input_as_handled()
 		pause_tapped.emit()
 		return
 	var hit := ""
@@ -418,6 +423,7 @@ func _mouse_down(pos: Vector2) -> void:
 			best = d
 			hit = bname
 	if hit != "":
+		get_viewport().set_input_as_handled()
 		button_touches[MOUSE_POINTER] = hit
 		_press(hit)
 

@@ -807,6 +807,14 @@ func _ready() -> void:
 		await _perf()
 		get_tree().quit(0)
 		return
+	if _arg("--mousepause") != "":
+		await _mouse_pause()
+		get_tree().quit(0)
+		return
+	if _arg("--mousecredits") != "":
+		await _mouse_credits()
+		get_tree().quit(0)
+		return
 	if _arg("--pauseshot") != "":
 		await _pause_shot(String(_arg("--pauseshot")))
 		get_tree().quit(0)
@@ -5149,3 +5157,59 @@ func _perf() -> void:
 			shadowed += 1
 	print("[PERF] village draw_calls=%d objects=%d primitives=%d nodes=%d meshes=%d lights=%d shadowed=%d" % [
 		calls, objs, prims, nodes, meshes, lights, shadowed])
+
+## A mouse click on the pause icon: does the card open, and does the hero also swing? `use_weapon_light`
+## is bound to the left button, so both paths hear the same click unless the overlay marks it handled.
+func _mouse_pause() -> void:
+	for i in 45:
+		await get_tree().process_frame
+	var before := int(player.get("current_state"))
+	## Where the pause icon actually is in this window: the overlay scales its design rectangle and
+	## centres it, so the design coordinate 366,25 is only right at a 390x844 viewport.
+	var tc: Node = get_node_or_null("/root/TouchControls")
+	var s: float = float(tc.call("_ui_scale")) if tc != null else 1.0
+	var at: Vector2 = (tc.call("_design_offset") as Vector2) + Vector2(366.0, 25.0) * s if tc != null else Vector2(366.0, 25.0)
+	print("[MPAUSE] window=%s icon at %s" % [str(get_viewport().get_visible_rect().size), str(at)])
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = at
+	Input.parse_input_event(press)
+	var rel := InputEventMouseButton.new()
+	rel.button_index = MOUSE_BUTTON_LEFT
+	rel.pressed = false
+	rel.position = at
+	Input.parse_input_event(rel)
+	for i in 6:
+		await get_tree().process_frame
+	var after := int(player.get("current_state"))
+	var menu: Node = get_tree().current_scene.find_child("PauseMenu", true, false)
+	var open := menu != null and (menu as CanvasLayer).visible
+	print("[MPAUSE] player state %d -> %d, pause card open=%s paused=%s" % [
+		before, after, str(open), str(get_tree().paused)])
+
+## The settings icon opens the credits card and does NOT pause the world, so it is the click that can
+## also reach the hero's sword: `use_weapon_light` is the left mouse button.
+func _mouse_credits() -> void:
+	for i in 45:
+		await get_tree().process_frame
+	var tc: Node = get_node_or_null("/root/TouchControls")
+	var s: float = float(tc.call("_ui_scale")) if tc != null else 1.0
+	var at: Vector2 = (tc.call("_design_offset") as Vector2) + Vector2(270.0, 25.0) * s if tc != null else Vector2(270.0, 25.0)
+	var before := int(player.get("current_state"))
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = at
+	Input.parse_input_event(press)
+	var rel := InputEventMouseButton.new()
+	rel.button_index = MOUSE_BUTTON_LEFT
+	rel.pressed = false
+	rel.position = at
+	Input.parse_input_event(rel)
+	for i in 6:
+		await get_tree().process_frame
+	var after := int(player.get("current_state"))
+	var cr: Node = get_tree().current_scene.find_child("CreditsScreen", true, false)
+	print("[MCRED] player state %d -> %d, credits open=%s" % [
+		before, after, str(cr != null and (cr as CanvasItem).visible)])
