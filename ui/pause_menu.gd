@@ -91,6 +91,15 @@ func _panel(bg: Color) -> StyleBoxFlat:
 	return sb
 
 
+## Leaving the app pauses it. On a phone the game keeps its state while the player answers a call or
+## switches apps, and without this he comes back to a hero who kept taking hits in the dark; on the web
+## it is a click on another tab. The card is already the thing that stops the world, so it opens.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		if not visible:
+			open()
+
+
 func toggle() -> void:
 	if visible:
 		resume()

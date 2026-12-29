@@ -815,6 +815,10 @@ func _ready() -> void:
 		await _mouse_credits()
 		get_tree().quit(0)
 		return
+	if _arg("--focustest") != "":
+		await _focus_test()
+		get_tree().quit(0)
+		return
 	if _arg("--pauseshot") != "":
 		await _pause_shot(String(_arg("--pauseshot")))
 		get_tree().quit(0)
@@ -5213,3 +5217,23 @@ func _mouse_credits() -> void:
 	var cr: Node = get_tree().current_scene.find_child("CreditsScreen", true, false)
 	print("[MCRED] player state %d -> %d, credits open=%s" % [
 		before, after, str(cr != null and (cr as CanvasItem).visible)])
+
+## Leaving the app must stop the world: send the same notification the phone sends and read the state.
+func _focus_test() -> void:
+	for i in 45:
+		await get_tree().process_frame
+	var menu: Node = get_tree().current_scene.find_child("PauseMenu", true, false)
+	print("[FOCUS] before: paused=%s card=%s" % [str(get_tree().paused),
+		str(menu != null and (menu as CanvasLayer).visible)])
+	get_tree().root.propagate_notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	for i in 6:
+		await get_tree().process_frame
+	print("[FOCUS] after focus-out: paused=%s card=%s" % [str(get_tree().paused),
+		str(menu != null and (menu as CanvasLayer).visible)])
+	var btn: Button = menu.find_child("Resume", true, false) if menu != null else null
+	if btn != null:
+		btn.emit_signal("pressed")
+		for i in 6:
+			await get_tree().process_frame
+		print("[FOCUS] after resume: paused=%s card=%s" % [str(get_tree().paused),
+			str(menu != null and (menu as CanvasLayer).visible)])
