@@ -20,15 +20,36 @@ func _ready():
 
 
 
+## How many polls in a row the cast may miss before the target is dropped. One miss used to be
+## How many empty polls in a row before the held target is dropped. One used to be enough, and the
+## cast was aimed at the target it was holding, which can make it miss that target: the button then
+## flickers at 10 Hz and a press landing in a "cleared" frame does nothing (measured at the tower
+## stair, 1.59 m away: three presses, the first two dropped, the third climbed).
+var _misses := 0
+
+
 func _on_update_timer_timeout():
-	if player.interactable: # try ot maintain the currently set interacactble
-		look_at(Vector3(player.interactable.global_position.x,global_position.y,player.interactable.global_position.z),Vector3.UP,true)
+	## The forward cast first, and it is left pointing forward whenever it finds something. Aiming at
+	## the held target while it was still in front is what made the sensor miss it on the next poll.
 	if self.is_colliding():
 		var body = get_collider(0)
 		if body.is_in_group("interactable"):
 			player.interactable = body
-
-	else: # Clear interactable and reset to looking forward
-		player.interactable = null
-		rotation = Vector3.ZERO
-
+			_misses = 0
+			rotation = Vector3.ZERO
+			return
+	## Nothing in front: hold what we have for one more poll, aimed at it, so a target that is only
+	## found when the hero turns slightly does not drop out from under a press.
+	if player.interactable != null and is_instance_valid(player.interactable):
+		look_at(Vector3(player.interactable.global_position.x, global_position.y, player.interactable.global_position.z), Vector3.UP, true)
+		if self.is_colliding():
+			var held = get_collider(0)
+			if held.is_in_group("interactable"):
+				player.interactable = held
+				return
+		_misses += 1
+		if _misses < 2:
+			return
+	player.interactable = null
+	rotation = Vector3.ZERO
+	_misses = 0
