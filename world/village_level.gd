@@ -811,6 +811,10 @@ func _ready() -> void:
 		await _mouse_pause()
 		get_tree().quit(0)
 		return
+	if _arg("--uicheck") != "":
+		await _ui_check(String(_arg("--uicheck")))
+		get_tree().quit(0)
+		return
 	if _arg("--mousecredits") != "":
 		await _mouse_credits()
 		get_tree().quit(0)
@@ -5237,3 +5241,24 @@ func _focus_test() -> void:
 			await get_tree().process_frame
 		print("[FOCUS] after resume: paused=%s card=%s" % [str(get_tree().paused),
 			str(menu != null and (menu as CanvasLayer).visible)])
+
+## Where the touch overlay lands for a given window shape. `--uicheck=844x390` asks the question the
+## Android orientation setting answers: the game is drawn for a portrait phone.
+func _ui_check(size_arg: String) -> void:
+	var parts := size_arg.split("x")
+	if parts.size() == 2:
+		get_window().size = Vector2i(int(parts[0]), int(parts[1]))
+	for i in 20:
+		await get_tree().process_frame
+	var tc: Node = get_node_or_null("/root/TouchControls")
+	if tc == null:
+		print("[UIC] no overlay")
+		return
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	var s: float = float(tc.call("_ui_scale"))
+	var off: Vector2 = tc.call("_design_offset")
+	var attack: Vector2 = off + Vector2(320.0, 726.0) * s
+	var stick: Vector2 = off + Vector2(110.0, 700.0) * s
+	var band_w: float = 390.0 * s
+	print("[UIC] window=%s scale=%.3f band=%.0f px of %.0f (%.0f%%), attack btn at %s, stick at %s" % [
+		str(vp), s, band_w, vp.x, 100.0 * band_w / vp.x, str(attack.round()), str(stick.round())])

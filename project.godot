@@ -33,6 +33,12 @@ pointing/emulate_mouse_from_touch=false
 
 window/size/viewport_width=1280
 window/size/viewport_height=720
+## The whole game is drawn for a portrait phone: the overlay's design rectangle is 390x844 and the
+## seven action buttons and the stick are placed in it by the user. Android's default is landscape, so
+## without this the APK opens sideways and the overlay collapses into the middle of the screen -
+## measured with --uicheck at 844x390: the design band is 180 px of 844 (21%), the attack button lands
+## at (480,335) and the stick at (383,323), both dead centre. Portrait keeps it at 390 of 390 (100%).
+window/handheld/orientation=1
 
 [input]
 
