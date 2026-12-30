@@ -130,6 +130,11 @@ const HAND := {"RightHand": "R_wrist_041", "UpperChest": "chest_013"}
 
 
 const SWORD_SCENE := "res://assets/catalog/weapons/bastard_sword.glb"
+## Real mocap, retargeted onto this rig by tools_cmu_retarget.gd from the CMU Motion Capture
+## Database (free to use, BVH by Bruce Hahne). The clips are named after the hero's own clip slots
+## (idle, walk, run, attack_slash, attack_heavy), so loading them here replaces those clips and
+## every consumer - the slot table below, the tree, the combat code - picks them up unchanged.
+const CMU_LIB := "res://player/animation_libraries/CmuLib.res"
 var _sword: Node3D = null
 var _skel: Skeleton3D = null
 var _sw_fitted := false
@@ -335,6 +340,19 @@ func _bind() -> void:
 			fixed += 1
 	print("[HERO] skinned_meshes_fixed=", fixed, " skel=", skel.get_path())
 	print("[HERO] body=", body_node, " skel_rel=", skel_rel, " skelpath=", skel.get_path())
+	## Swap in the CMU mocap clips under the same names the hero already uses. A clip whose name is
+	## not in the library is left alone, so this degrades to the shipped clips if the file is missing.
+	if args_get("cmu", "1") != "0":
+		var cmu: AnimationLibrary = load(CMU_LIB)
+		var swapped: Array = []
+		if cmu != null:
+			var l0c: AnimationLibrary = ap.get_animation_library("")
+			for an2 in cmu.get_animation_list():
+				if l0c != null and l0c.has_animation(String(an2)):
+					l0c.remove_animation(String(an2))
+				l0c.add_animation(String(an2), cmu.get_animation(an2))
+				swapped.append(String(an2))
+		print("[HERO] cmu clips=", swapped, " (", CMU_LIB, ")")
 	## retarget the hero player's own libraries in place
 	if skel_rel != "":
 		for ln in ap.get_animation_library_list():
@@ -429,14 +447,16 @@ var _fb_ap: AnimationPlayer = null
 var _fb_tree: AnimationTree = null
 var _fb_body: CharacterBody3D = null
 var _hero_at := -1.0
-## Ground speed each clip was authored for, measured from the Mixamo clip's own hip travel per
-## cycle. Playing the clip at body_speed / clip_speed is what keeps the planted foot from skating.
-const CLIP_SPEED := {"walk": 1.07, "run": 3.27, "sprint": 5.43}
+## Ground speed each clip was authored for, measured from the clip's own hip travel per cycle.
+## Playing the clip at body_speed / clip_speed is what keeps the planted foot from skating.
+## Measured by tools_cmu_retarget.gd from the clip's own hip travel: the walk covers 1.42 m in its
+## 1.100 s cycle, the run 2.73 m in 0.733 s. Played at body_speed / this, the planted foot stays put.
+const CLIP_SPEED := {"walk": 1.283, "run": 3.679, "sprint": 3.679}
 ## Where each shipped clip has to be cut so its loop closes on itself, measured on the level.
 const CYCLE_CUT := {}
-## Where the shipped clip snaps its own pose, measured on the level: the planted boot jumped back
-## 0.36 m at 0.40 s of clip time and 0.08 m at 0.60 s. The blend is centred on these.
-const SNAP_AT := {"walk": [0.133, 0.433, 0.533]}
+## Where a shipped clip snaps its own pose. Empty for the CMU clips: the mocap walk has no snap, and
+## blending a window across it would rewrite keys that are already correct.
+const SNAP_AT := {}
 
 func _sync_rate(clip: String) -> void:
 	if _fb_ap == null:

@@ -783,6 +783,10 @@ func _ready() -> void:
 		await _potion_empty_test()
 		get_tree().quit(0)
 		return
+	if _arg("--walkshots") != "":
+		await _walk_shots(String(_arg("--walkshots")))
+		get_tree().quit(0)
+		return
 	if _arg("--losstest") != "":
 		await _los_test()
 		get_tree().quit(0)
@@ -5685,3 +5689,21 @@ func _los_test() -> void:
 			player.global_position.distance_to(troll.global_position)])
 		return
 	print("[LOS] no blocked placement found")
+
+## The hero walking, as frames: the walk clip has to move his legs, and a still is the only way to see
+## that the clip the loader swapped in is actually playing on the body.
+func _walk_shots(prefix: String) -> void:
+	for i in 60:
+		await get_tree().process_frame
+	var dir := Vector3(1.0, 0.0, 0.0)
+	player.set("demo_dir", dir)
+	player.rotation.y = atan2(-dir.x, -dir.z)
+	player.set("demo_speed", 1.283)
+	var k := 0
+	while k < 5:
+		for i in 8:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s_%02d.png" % [prefix, k])
+		print("[WSHOT] k=%d pos=%s" % [k, str(player.global_position.round())])
+		k += 1

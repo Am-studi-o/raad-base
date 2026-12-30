@@ -12,7 +12,7 @@ extends Node3D
 
 const PLAYER_SCENE := preload("res://player/player_charbody3d.tscn")
 const FRAMES := 45
-const WALK_SPEED := 1.07
+const WALK_SPEED := 1.283
 const SOLE_TOL := 0.01
 const DRIFT_TOL := 0.01
 const BOB_TOL := 0.02

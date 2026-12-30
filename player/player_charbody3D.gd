@@ -129,14 +129,17 @@ signal sprint_started
 
 # Movement Mechanics
 var input_dir : Vector2
-## Measured stride correction: the locomotion clips' root track overshoots their real stride by
-## roughly a quarter, which is what read as sliding feet. See set_root_move().
-const LOCOMOTION_STRIDE_SCALE :float = 0.76
-const LOCOMOTION_CLIP_SPEED :float = 2.1
-## Sprint uses the in-place Sprint clip and its own speed: the root-Sprint clip carries root motion that
-## the stride scale then cuts by a quarter, so the feet slide at 6 m/s. Set so the body speed sits on the
-## clip stride - measured, both feet stay locked above 40 % up to about 2.3 m/s.
-const SPRINT_CLIP_SPEED :float = 3.0
+## Measured stride correction. It used to be 0.76, which cut the root track of the Mixamo clips
+## because that track overshot their real stride by a quarter. The CMU mocap clips carry no root
+## track at all - their travel is baked out and the body is moved at the clip's own speed - so the
+## correction is 1.0 and the measured clip speeds below are what set the pace.
+## Measured by tools_cmu_retarget.gd: the walk covers 1.42 m in its 1.100 s cycle (1.283 m/s), the
+## run 2.73 m in 0.733 s (3.679 m/s). At these values the clips play at rate 1.00, which is the
+## setting the planted foot stays still at.
+const LOCOMOTION_STRIDE_SCALE :float = 1.0
+const LOCOMOTION_CLIP_SPEED :float = 1.283
+## Sprint plays the same run clip, so it carries the run's measured speed rather than the old 3.0.
+const SPRINT_CLIP_SPEED :float = 3.679
 const LOCOMOTION_CLIP_RATE :float = 1.7
 ## The imported walk swings both arms out in front and lifts the pauldrons, which reads as dancing
 ## rather than as walking. AnimArmFix damps the arm tracks on the clips themselves.
