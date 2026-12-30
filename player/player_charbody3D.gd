@@ -505,10 +505,16 @@ func attack_strong():
 	var clip := ap.get_animation(heavy)
 	anim_length = maxf(clip.length - 0.05, 0.1)
 	var at := clampf(swing_strike_at, CombatConfig.HIT_WINDOW_START, CombatConfig.HIT_WINDOW_END)
-	print("[HIT] t=%d heavy START clip=%s len=%.3f strike_at=%.3f dmg=%d" % [Time.get_ticks_msec(), heavy, anim_length, anim_length * at, CombatConfig.HEAVY_SWORD_DAMAGE])
-	_strike_after(anim_length * at, CombatConfig.HEAVY_SWORD_DAMAGE)
+	## The mocap heavy is 0.95 s and the clip it replaced was 1.15 s. Played slower it keeps the weight:
+	## main's call, 0.86, so 0.95 / 0.86 = 1.10 s of swing with the same 25 damage. The strike has to
+	## slide with it, or the damage lands while the blade is still coming down.
+	var rate := HEAVY_CLIP_RATE
+	print("[HIT] t=%d heavy START clip=%s len=%.3f rate=%.2f real_len=%.3f strike_at=%.3f dmg=%d" % [
+		Time.get_ticks_msec(), heavy, anim_length, rate, anim_length / rate, anim_length * at / rate,
+		CombatConfig.HEAVY_SWORD_DAMAGE])
+	_strike_after(anim_length * at / rate, CombatConfig.HEAVY_SWORD_DAMAGE)
 	_attack_playing = true
-	ap.play(heavy)
+	ap.play(heavy, -1.0, rate)
 	await ap.animation_finished
 	_attack_playing = false
 	busy = false
@@ -1122,6 +1128,9 @@ func calc_direction() -> Vector3 :
 ## The animation tree never travels in this scene, so the attack is played straight on the
 ## AnimationPlayer: the clip runs once, then playback returns to the idle clip.
 const ATTACK_CLIP := "MeleeLib/SlashL1"
+## The heavy mocap clip is 0.95 s against the 1.15 s clip it replaced. Main's call: play it at 0.86 so it
+## keeps the old weight - 1.10 s of swing, same 25 damage.
+const HEAVY_CLIP_RATE := 0.86
 ## Where in the swing the blade is in front of the hero, as a fraction of the clip.
 ## The strike time is derived from the configured hit window, never from a duplicated number:
 ## CombatConfig.HIT_WINDOW_START/END are the single source of truth for when a swing may hurt.

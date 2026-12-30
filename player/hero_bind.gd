@@ -60,7 +60,7 @@ const MAP := {
 	"SlashUppercut": "attack_overhead",
 	"SlashCharge": "guard",
 	"SlashRelease": "attack_heavy",
-	"Heavy1": "attack_overhead",
+	"Heavy1": "attack_heavy",
 	"Heavy2": "attack_heavy",
 	"HeavySpin": "attack_combo_2",
 	"HeavyUppercut": "attack_overhead",

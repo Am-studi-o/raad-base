@@ -5785,11 +5785,28 @@ func _heavy_test() -> void:
 	ev2.action = "use_weapon_strong"
 	ev2.pressed = false
 	Input.parse_input_event(ev2)
-	var wall0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - wall0 < 4000:
+	var ap3 := player.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	var t_press := Time.get_ticks_msec()
+	var t_damage := -1
+	var t_end := -1
+	var min_scale := 1.0
+	var pos_damage := -1.0
+	while Time.get_ticks_msec() - t_press < 6000:
 		await get_tree().process_frame
+		min_scale = minf(min_scale, Engine.time_scale)
+		if t_damage < 0 and int(troll.get("health")) < hp0:
+			t_damage = Time.get_ticks_msec() - t_press
+			if ap3 != null:
+				pos_damage = ap3.current_animation_position
+		if t_end < 0 and not bool(player.get("busy")):
+			t_end = Time.get_ticks_msec() - t_press
 	print("[HEAVY] troll hp %d -> %d (delta %d), dead=%s" % [
 		hp0, int(troll.get("health")), hp0 - int(troll.get("health")), str(troll.get("dead"))])
+	var ap2 := player.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	print("[HEAVY] press->damage %d ms, press->free %d ms, min time_scale %.2f (hitstop)" % [
+		t_damage, t_end, min_scale])
+	print("[HEAVY] damage landed at clip position %.3f s of a %.3f s clip played at %.2f" % [
+		pos_damage, 0.950, 0.86])
 
 ## Sprint: hold the dash button while moving and see whether the hero actually goes faster than a walk.
 ## `--walktest=<clip>` cannot answer this - it plays the clip but the body keeps the walk speed, which is
