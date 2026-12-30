@@ -783,6 +783,14 @@ func _ready() -> void:
 		await _potion_empty_test()
 		get_tree().quit(0)
 		return
+	if _arg("--losstest") != "":
+		await _los_test()
+		get_tree().quit(0)
+		return
+	if _arg("--trollswing") != "":
+		await _troll_swing(String(_arg("--trollswing")))
+		get_tree().quit(0)
+		return
 	if _arg("--trollduel") != "":
 		await _troll_duel()
 		get_tree().quit(0)
@@ -5558,3 +5566,122 @@ func _troll_duel() -> void:
 	print("[DUEL] end after %.1f s of wall time (%d frames): hero hp=%d troll hp=%d troll_dead=%s swings=%d blocked_frames=%d" % [
 		wall_ms / 1000.0, frames, int(hs.get("current_health")), int(troll.get("health")),
 		str(troll.get("dead")), swings, blocked])
+
+## Does the mace land when the damage lands? The troll's attack clips are 15.0 s and 17.3 s takes with
+## several swings inside them, so the code times the strike from the first 1.2 s of the clip and the
+## animation is cut there. This writes a frame every few frames of one swing, with the wall clock and
+## the hero's health beside each one, so the picture and the number can be compared.
+func _troll_swing(prefix: String) -> void:
+	for i in 90:
+		await get_tree().process_frame
+	var troll: Node3D = null
+	for n in get_tree().get_nodes_in_group("targets"):
+		var b := n as Node3D
+		if b == null or b.get_script() == null:
+			continue
+		if str(b.get_script().resource_path).ends_with("troll_enemy.gd"):
+			troll = b
+			break
+	if troll == null:
+		print("[SWING] no troll")
+		return
+	var hs = player.get("health_system")
+	## Into the open street, so the swing can actually be seen: the troll's own spawn is between the
+	## market stands and the camera ends up behind a post.
+	troll.global_position = Vector3(14.0, 0.0, 0.0)
+	player.global_position = Vector3(14.0, 0.0, 2.6)
+	var face: Vector3 = troll.global_position - player.global_position
+	player.rotation.y = atan2(-face.x, -face.z)
+	var grace0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - grace0 < 7000:
+		await get_tree().process_frame
+	## The hero's own follow camera, standing 2.6 m back: a camera placed by hand ended up inside a
+	## wall in a village this dark, and the frame was black.
+	for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		if n is CanvasItem:
+			(n as CanvasItem).visible = false
+	for n in get_tree().root.find_children("*", "Control", true, false):
+		if n is CanvasItem:
+			(n as CanvasItem).visible = false
+	troll.set("_cooldown", 0.0)
+	print("[SWING] start hero hp=%d d=%.2f phase=%s" % [
+		int(hs.get("current_health")), player.global_position.distance_to(troll.global_position), str(troll.get("_phase"))])
+	var t0 := Time.get_ticks_msec()
+	var k := 0
+	while k < 26:
+		for i in 3:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var path := "%s_%02d.png" % [prefix, k]
+		get_viewport().get_texture().get_image().save_png(path)
+		print("[SWING] k=%d t=%dms hp=%d phase=%s" % [
+			k, Time.get_ticks_msec() - t0, int(hs.get("current_health")), str(troll.get("_phase"))])
+		k += 1
+	print("[SWING] done hero hp=%d" % int(hs.get("current_health")))
+
+## Can a troll hit the hero through a wall? `_strike()` only measures the distance, so a creature on the
+## far side of a house or a market stand should land its swing on nothing. This puts the two of them on
+## opposite sides of a real wall found by raycast, checks that the line between them is actually blocked,
+## and then watches the hero's health through a full swing.
+func _los_test() -> void:
+	for i in 90:
+		await get_tree().process_frame
+	var troll: Node3D = null
+	for n in get_tree().get_nodes_in_group("targets"):
+		var b := n as Node3D
+		if b == null or b.get_script() == null:
+			continue
+		if str(b.get_script().resource_path).ends_with("troll_enemy.gd"):
+			troll = b
+			break
+	if troll == null:
+		print("[LOS] no troll")
+		return
+	var space := get_world_3d().direct_space_state
+	var origin: Vector3 = player.global_position + Vector3(0.0, 1.2, 0.0)
+	## Only things a swing has no business going through: houses and the market stands, not a chest or
+	## a fence post.
+	var cands: Array = []
+	for k in 48:
+		var ang := TAU * float(k) / 48.0
+		var d := Vector3(cos(ang), 0.0, sin(ang))
+		var q := PhysicsRayQueryParameters3D.create(origin, origin + d * 9.0, 1)
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			continue
+		var nm := str(hit.get("collider"))
+		if not (nm.begins_with("Collider_House") or nm.begins_with("Collider_MarketStand")):
+			continue
+		var dist: float = origin.distance_to(hit["position"])
+		if dist < 1.2 or dist > 6.0:
+			continue
+		cands.append({"name": nm, "point": hit["position"], "dir": d, "dist": dist})
+	cands.sort_custom(func(a, b): return String(a["name"]) < String(b["name"]))
+	var hs = player.get("health_system")
+	for c in cands:
+		var pt: Vector3 = c["point"]
+		var dir: Vector3 = c["dir"]
+		player.global_position = Vector3(pt.x - dir.x * 0.9, 0.0, pt.z - dir.z * 0.9)
+		troll.global_position = Vector3(pt.x + dir.x * 0.9, 0.0, pt.z + dir.z * 0.9)
+		var from: Vector3 = troll.global_position + Vector3(0.0, 1.6, 0.0)
+		var to: Vector3 = player.global_position + Vector3(0.0, 1.2, 0.0)
+		var q2 := PhysicsRayQueryParameters3D.create(from, to, 1)
+		var los := space.intersect_ray(q2)
+		print("[LOS] try %s: d=%.2f los=%s" % [String(c["name"]), player.global_position.distance_to(troll.global_position),
+			("BLOCKED by " + str(los.get("collider"))) if not los.is_empty() else "clear"])
+		if los.is_empty():
+			continue
+		var hp0 := int(hs.get("current_health"))
+		var grace0 := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - grace0 < 7000:
+			await get_tree().process_frame
+		print("[LOS] behind the wall: hp=%d d=%.2f" % [
+			int(hs.get("current_health")), player.global_position.distance_to(troll.global_position)])
+		var wall0 := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - wall0 < 14000:
+			await get_tree().process_frame
+		print("[LOS] RESULT after 14 s of swings behind %s: hp=%d (was %d) d=%.2f" % [
+			String(c["name"]), int(hs.get("current_health")), hp0,
+			player.global_position.distance_to(troll.global_position)])
+		return
+	print("[LOS] no blocked placement found")

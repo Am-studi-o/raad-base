@@ -358,13 +358,22 @@ func _strike() -> void:
 	if to.length() > attack_range + 0.6:
 		print("[TROLL] swing out of range d=", snappedf(to.length(), 0.01))
 		return
+	## The swing has to reach him, not the wall between them. Distance alone let a troll standing on the
+	## far side of a house hit the hero through it: measured at 1.92 m with Collider_HouseReal_83 between
+	## them, health 100 -> 0 without the hero ever seeing the creature.
+	##
+	## The check is a small sphere at the midpoint rather than a ray: a ray cast from the creature found
+	## nothing on the very segment that hit the house from the level script (the same frame, the same
+	## two points), while the sphere query names the house every time.
+	if _swing_blocked():
+		return
 	_struck = true
 	## The hero has no `take_damage` of his own: damage goes into his HealthSystem node, which is how
 	## the level and the HUD read it too. Calling a method that does not exist is why the troll's
 	## swing used to land on nothing at all.
 	var hs = _player.get("health_system")
 	if hs != null and hs.has_method("take_damage"):
-		print("[TROLL] t=%d hit player dmg=%d hp=%d" % [Time.get_ticks_msec(), attack_damage, int(hs.get("current_health"))])
+		print("[TROLL] %s t=%d hit player dmg=%d hp=%d d=%.2f" % [name, Time.get_ticks_msec(), attack_damage, int(hs.get("current_health")), to.length()])
 		hs.take_damage(attack_damage)
 	elif _player.has_method("take_damage"):
 		print("[TROLL] t=%d hit player dmg=%d" % [Time.get_ticks_msec(), attack_damage])
@@ -419,3 +428,29 @@ func _troll_grace_done() -> bool:
 	if _grace_started_ms < 0:
 		_grace_started_ms = _spawn_ms
 	return now - _grace_started_ms >= int(spawn_grace_ms)
+
+## Is something solid standing between the two chests? A 0.3 m sphere at the midpoint, on the world
+## layer only, with both bodies excluded.
+func _swing_blocked() -> bool:
+	var space := get_world_3d().direct_space_state
+	if space == null or _player == null or not is_instance_valid(_player):
+		return false
+	var from := global_position + Vector3(0.0, 1.6, 0.0)
+	var to_chest := _player.global_position + Vector3(0.0, 1.2, 0.0)
+	var mid := (from + to_chest) * 0.5
+	var sph := SphereShape3D.new()
+	sph.radius = 0.30
+	var sq := PhysicsShapeQueryParameters3D.new()
+	sq.shape = sph
+	sq.transform = Transform3D(Basis.IDENTITY, mid)
+	sq.collision_mask = 1
+	var exclude: Array[RID] = [get_rid()]
+	if _player is CollisionObject3D:
+		exclude.append((_player as CollisionObject3D).get_rid())
+	sq.exclude = exclude
+	var hits := space.intersect_shape(sq, 1)
+	if hits.is_empty():
+		return false
+	print("[TROLL] %s swing blocked by %s d=%.2f" % [name, str(hits[0].get("collider")),
+		(_player.global_position - global_position).length()])
+	return true
