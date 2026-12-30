@@ -101,6 +101,12 @@ func _ready() -> void:
 			_lock_test()
 		if _arg("--waveengage") != "":
 			_wave_engage()
+		if _arg("--bossedge") != "":
+			_boss_edge()
+		if _arg("--bosskill") != "":
+			_boss_kill()
+		if _arg("--bossduel") != "":
+			_boss_duel()
 		if _arg("--chesttest") != "":
 			_chest_test()
 		if _arg("--crowhurt") != "":
@@ -1847,4 +1853,140 @@ func _wave_engage() -> void:
 					nearest = minf(nearest, player.global_position.distance_to((u as Node3D).global_position))
 		print("[ENGAGE] t=%ds alive=%d nearest=%.2f m hero hp=%d" % [
 			(t + 1) * 2, alive, nearest, int(hs.get("current_health"))])
+	get_tree().quit()
+
+## Does the warden stay on the roof? It chases the hero with a 6 m detect range and the platform is a
+## 5.6 m disc, so a hero standing at the edge can pull it over.
+func _boss_edge() -> void:
+	for i in 90:
+		await get_tree().process_frame
+	var boss: Node3D = find_child("CrowWarden", true, false)
+	if boss == null:
+		print("[EDGE] no warden")
+		get_tree().quit()
+		return
+	var wall0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - wall0 < 7000:
+		await get_tree().process_frame
+	print("[EDGE] start: warden y=%.2f at %s, hero y=%.2f" % [
+		boss.global_position.y, str(boss.global_position.round()), player.global_position.y])
+	for t in 8:
+		## Walk the hero around the rim, which is what pulls the warden outward.
+		var ang: float = TAU * float(t) / 8.0
+		player.global_position = Vector3(cos(ang) * 5.2, ROOF_Y + 0.7, sin(ang) * 5.2)
+		for i in 45:
+			await get_tree().process_frame
+		print("[EDGE] t=%d warden y=%.2f at %s dist=%.2f" % [
+			t, boss.global_position.y, str(boss.global_position.round()),
+			player.global_position.distance_to(boss.global_position)])
+	get_tree().quit()
+
+## Can the warden be killed by ordinary swings, no health cheat? Twenty-one swings at 20 damage each.
+## The warden is kept in front of the hero between swings because a fixed harness cannot chase it.
+func _boss_kill() -> void:
+	for i in 90:
+		await get_tree().process_frame
+	var boss: Node3D = find_child("CrowWarden", true, false)
+	var stair: Node3D = find_child("TowerStair", true, false)
+	if boss == null or stair == null:
+		print("[BKILL] missing warden or stair")
+		get_tree().quit()
+		return
+	player.global_position = Vector3(0.0, ROOF_Y + 0.7, 3.0)
+	player.rotation.y = 0.0
+	var wall0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - wall0 < 7000:
+		await get_tree().process_frame
+	var hs = boss.get("health_system")
+	var phs = player.get("health_system")
+	var swings := 0
+	var t0 := 0.0
+	for k in 40:
+		if not is_instance_valid(boss):
+			break
+		if int(hs.get("current_health")) <= 0:
+			break
+		var f0: Vector3 = -player.global_transform.basis.z
+		f0.y = 0.0
+		boss.global_position = player.global_position + f0.normalized() * 1.5
+		var at := InputEventAction.new()
+		at.action = "use_weapon_light"
+		at.pressed = true
+		Input.parse_input_event(at)
+		await get_tree().process_frame
+		var at2 := InputEventAction.new()
+		at2.action = "use_weapon_light"
+		at2.pressed = false
+		Input.parse_input_event(at2)
+		swings += 1
+		for i in 60:
+			await get_tree().process_frame
+		t0 += 2.0
+		if int(phs.get("current_health")) <= 0:
+			print("[BKILL] the hero died first at swing %d" % swings)
+			break
+	var boss_hp := -1
+	if is_instance_valid(boss) and hs != null and is_instance_valid(hs):
+		boss_hp = int(hs.get("current_health"))
+	print("[BKILL] swings=%d boss_hp=%d hero_hp=%d hero_y=%.2f valid=%s" % [
+		swings, boss_hp, int(phs.get("current_health")), player.global_position.y, str(is_instance_valid(boss))])
+	get_tree().quit()
+
+## The counter-play: hold guard through the warden's swing, then answer with one of ours. This is the
+## loop the fight is built around - the same 40 attempts that lose 140 to 36 by pure trading.
+func _boss_duel() -> void:
+	for i in 90:
+		await get_tree().process_frame
+	var boss: Node3D = find_child("CrowWarden", true, false)
+	if boss == null:
+		print("[DUEL] no warden")
+		get_tree().quit()
+		return
+	player.global_position = Vector3(0.0, ROOF_Y + 0.7, 3.0)
+	player.rotation.y = 0.0
+	var wall0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - wall0 < 7000:
+		await get_tree().process_frame
+	var hs = boss.get("health_system")
+	var phs = player.get("health_system")
+	var rounds := 0
+	for k in 40:
+		if not is_instance_valid(boss) or int(hs.get("current_health")) <= 0:
+			break
+		var f0: Vector3 = -player.global_transform.basis.z
+		f0.y = 0.0
+		boss.global_position = player.global_position + f0.normalized() * 1.5
+		## Guard through its swing (0.9 s of the clip is the strike), then release and answer.
+		var g := InputEventAction.new()
+		g.action = "use_gadget_light"
+		g.pressed = true
+		Input.parse_input_event(g)
+		for i in 40:
+			await get_tree().process_frame
+		var g2 := InputEventAction.new()
+		g2.action = "use_gadget_light"
+		g2.pressed = false
+		Input.parse_input_event(g2)
+		for i in 6:
+			await get_tree().process_frame
+		var at := InputEventAction.new()
+		at.action = "use_weapon_light"
+		at.pressed = true
+		Input.parse_input_event(at)
+		await get_tree().process_frame
+		var at2 := InputEventAction.new()
+		at2.action = "use_weapon_light"
+		at2.pressed = false
+		Input.parse_input_event(at2)
+		rounds += 1
+		for i in 55:
+			await get_tree().process_frame
+		if int(phs.get("current_health")) <= 0:
+			print("[DUEL] hero died at round %d" % rounds)
+			break
+	var boss_hp := -1
+	if is_instance_valid(boss) and hs != null and is_instance_valid(hs):
+		boss_hp = int(hs.get("current_health"))
+	print("[DUEL] rounds=%d boss_hp=%d hero_hp=%d valid=%s" % [
+		rounds, boss_hp, int(phs.get("current_health")), str(is_instance_valid(boss))])
 	get_tree().quit()
