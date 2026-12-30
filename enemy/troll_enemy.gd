@@ -403,6 +403,14 @@ func _die() -> void:
 	_play("death", 0.1)
 	set_process(false)
 	set_physics_process(false)
+	## A corpse with a live capsule is a wall the player cannot see: measured, the hero walked 1.65 m of
+	## the 3.85 m he should have covered in three seconds and stopped 0.96 m from the body - exactly the
+	## two capsules touching. The collider goes away with the creature; the body stays where it fell.
+	collision_layer = 0
+	collision_mask = 0
+	for c in find_children("*", "CollisionShape3D", true, false):
+		if c is CollisionShape3D:
+			(c as CollisionShape3D).disabled = true
 	print("[TROLL] t=%d died" % Time.get_ticks_msec())
 
 func _now_s() -> float:

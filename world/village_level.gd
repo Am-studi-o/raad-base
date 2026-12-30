@@ -4969,6 +4969,26 @@ func _troll_test() -> void:
 	print("[TROLL] hp now %d after %d landed swings, dead=%s, distance %.2f m" % [
 		int(troll.get("health")), landed,
 		str(troll.get("dead")), player.global_position.distance_to(troll.global_position)])
+	## A corpse that still has its capsule is a wall the player cannot see: walk straight through where
+	## the body is lying and measure how far the hero actually gets.
+	if troll.get("dead") == true:
+		var corpse := troll.global_position
+		var back: Vector3 = player.global_position - corpse
+		back.y = 0.0
+		back = back.normalized() if back.length() > 0.1 else Vector3(0, 0, 1)
+		player.global_position = corpse + back * 2.6
+		var dir2 := -back
+		player.set("demo_dir", dir2)
+		player.rotation.y = atan2(-dir2.x, -dir2.z)
+		player.set("demo_speed", 1.283)
+		var start2: Vector3 = player.global_position
+		for i in 90:
+			await get_tree().process_frame
+		player.set("demo_dir", Vector3.ZERO)
+		player.set("demo_speed", 0.0)
+		var travelled: float = Vector2(player.global_position.x - start2.x, player.global_position.z - start2.z).length()
+		print("[TROLL] walked through the corpse: %.2f m in 3 s, ended %.2f m from it, corpse_layer=%d" % [
+			travelled, player.global_position.distance_to(corpse), int((troll as CollisionObject3D).collision_layer)])
 
 
 ## Dying in the village. The tower's death loop was measured; stage 1 is the level a player meets
