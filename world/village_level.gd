@@ -791,6 +791,14 @@ func _ready() -> void:
 		await _los_test()
 		get_tree().quit(0)
 		return
+	if _arg("--sprinttest") != "":
+		await _sprint_test()
+		get_tree().quit(0)
+		return
+	if _arg("--heavytest") != "":
+		await _heavy_test()
+		get_tree().quit(0)
+		return
 	if _arg("--trollswing") != "":
 		await _troll_swing(String(_arg("--trollswing")))
 		get_tree().quit(0)
@@ -4849,9 +4857,16 @@ func _walk_forward_test() -> void:
 	var to_chest := -1.0
 	if chest != null:
 		to_chest = p1.distance_to(chest.global_position)
-	print("[WALK] moved %.2f m in 3 s, y %.3f -> %.3f (min %.3f max %.3f), from %s to %s, chest %.2f m away" % [
-		Vector2(p1.x - p0.x, p1.z - p0.z).length(), p0.y, p1.y, min_y, max_y,
-		str(p0), str(p1), to_chest])
+	var moved: float = Vector2(p1.x - p0.x, p1.z - p0.z).length()
+	print("[WALK] moved %.2f m in 3 s = %.2f m/s, y %.3f -> %.3f (min %.3f max %.3f), from %s to %s, chest %.2f m away" % [
+		moved, moved / 3.0, p0.y, p1.y, min_y, max_y, str(p0), str(p1), to_chest])
+	## The clip argument does not change how fast the body travels: with walk, run and sprint the same
+	## 3.81 m comes back, because the real input path drives the body at LOCOMOTION_CLIP_SPEED and the
+	## harness's own demo_speed never reaches it. Say so instead of letting the number read as a
+	## measurement of the clip.
+	if absf(moved / 3.0 - float(player.get("demo_speed"))) > 0.15:
+		print("[WALK] NOTE travelled at %.2f m/s while demo_speed reads %.2f: the clip argument does not "
+			% [moved / 3.0, float(player.get("demo_speed"))] + "set the body speed here, so walk, run and sprint all read the same")
 
 
 ## Pressing the potion button with nothing left. The inventory emits item_used(null) in that case, and
@@ -5734,3 +5749,77 @@ func _walk_shots(prefix: String) -> void:
 		get_viewport().get_texture().get_image().save_png("%s_%02d.png" % [prefix, k])
 		print("[WSHOT] k=%d pos=%s" % [k, str(player.global_position.round())])
 		k += 1
+
+## The strong attack: does the heavy swing land, and for how much? The CMU library brought a clip named
+## attack_heavy, but the combat path asks for Heavy1, which maps to attack_overhead.
+func _heavy_test() -> void:
+	for i in 90:
+		await get_tree().process_frame
+	var troll: Node3D = null
+	for n in get_tree().get_nodes_in_group("targets"):
+		var b := n as Node3D
+		if b == null or b.get_script() == null:
+			continue
+		if str(b.get_script().resource_path).ends_with("troll_enemy.gd"):
+			troll = b
+			break
+	if troll == null:
+		print("[HEAVY] no troll")
+		return
+	troll.set("attack_range", 0.0)
+	troll.set("detect_range", 0.0)
+	var face: Vector3 = troll.global_position - player.global_position
+	player.rotation.y = atan2(-face.x, -face.z)
+	var f0: Vector3 = -player.global_transform.basis.z
+	f0.y = 0.0
+	troll.global_position = player.global_position + f0.normalized() * 1.5
+	for i in 20:
+		await get_tree().process_frame
+	var hp0 := int(troll.get("health"))
+	var ev := InputEventAction.new()
+	ev.action = "use_weapon_strong"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await get_tree().process_frame
+	var ev2 := InputEventAction.new()
+	ev2.action = "use_weapon_strong"
+	ev2.pressed = false
+	Input.parse_input_event(ev2)
+	var wall0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - wall0 < 4000:
+		await get_tree().process_frame
+	print("[HEAVY] troll hp %d -> %d (delta %d), dead=%s" % [
+		hp0, int(troll.get("health")), hp0 - int(troll.get("health")), str(troll.get("dead"))])
+
+## Sprint: hold the dash button while moving and see whether the hero actually goes faster than a walk.
+## `--walktest=<clip>` cannot answer this - it plays the clip but the body keeps the walk speed, which is
+## why walk, run and sprint all read 3.81 m in three seconds.
+func _sprint_test() -> void:
+	for i in 60:
+		await get_tree().process_frame
+	var dir := Vector3(1.0, 0.0, 0.0)
+	## The real input path: the player rebuilds `input_dir` from the actions every frame, so setting it
+	## once does nothing (measured: 0.00 m in three seconds).
+	var mv := InputEventAction.new()
+	mv.action = "move_up"
+	mv.pressed = true
+	Input.parse_input_event(mv)
+	player.rotation.y = atan2(-dir.x, -dir.z)
+	var hold := InputEventAction.new()
+	hold.action = "dodge_dash"
+	hold.pressed = true
+	Input.parse_input_event(hold)
+	var start: Vector3 = player.global_position
+	for i in 90:
+		await get_tree().process_frame
+	var travelled: float = Vector2(player.global_position.x - start.x, player.global_position.z - start.z).length()
+	print("[SPRINT] held dash 3 s: moved %.2f m (%.2f m/s), sprinting=%s, dodging=%s" % [
+		travelled, travelled / 3.0, str(player.get("sprinting")), str(player.get("dodging"))])
+	var rel := InputEventAction.new()
+	rel.action = "dodge_dash"
+	rel.pressed = false
+	Input.parse_input_event(rel)
+	var mvr := InputEventAction.new()
+	mvr.action = "move_up"
+	mvr.pressed = false
+	Input.parse_input_event(mvr)
