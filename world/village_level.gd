@@ -1529,6 +1529,8 @@ func _process(_delta: float) -> void:
 	if not _shader_dressed:
 		_shader_dressed = true
 		_shader_stone_and_slate()
+		if _arg("--pick") != "":
+			_pick_frame(String(_arg("--pick")))
 	_budget_lights(_delta)
 	_tick_troll_field(_delta)
 	_keep_sky_backdrop()
@@ -5996,6 +5998,23 @@ func _ray_box(origin: Vector3, dir: Vector3, box: AABB) -> float:
 
 ## Warm or darken one material in place, on a copy. Returns (roof, stone) as 1/0 each.
 func _tint_one(m: Material, gi: GeometryInstance3D, surface: int) -> Vector2i:
+	if m is StandardMaterial3D:
+		## The built walls are StandardMaterial3D over an albedo texture, and its albedo_color is the
+		## lever: warming that is how the castle's own stone was made. Blue down, red where it can go up.
+		var sd := m as StandardMaterial3D
+		var texp := ""
+		if sd.albedo_texture != null:
+			texp = String(sd.albedo_texture.resource_path).to_lower()
+		if not (texp.contains("stone") or texp.contains("wall") or texp.contains("slate")):
+			return Vector2i.ZERO
+		var dc := sd.duplicate() as StandardMaterial3D
+		var cc: Color = dc.albedo_color
+		dc.albedo_color = Color(minf(cc.r * 1.15, 1.0), cc.g, cc.b * 0.55, cc.a)
+		if surface >= 0 and gi is MeshInstance3D:
+			(gi as MeshInstance3D).set_surface_override_material(surface, dc)
+		else:
+			gi.material_override = dc
+		return Vector2i(0, 1)
 	if not (m is ShaderMaterial):
 		return Vector2i.ZERO
 	var sm := m as ShaderMaterial
@@ -6008,7 +6027,7 @@ func _tint_one(m: Material, gi: GeometryInstance3D, surface: int) -> Vector2i:
 	var d := sm.duplicate() as ShaderMaterial
 	if tp.contains("roof") or (tp.contains("slate") and tp.contains("roof")):
 		## Down and neutral: a slate reads cold from the moon, not from its own albedo.
-		d.set_shader_parameter("tint", Color(c.r * 0.42, c.g * 0.40, c.b * 0.37, c.a))
+		d.set_shader_parameter("tint", Color(c.r * 0.40, c.g * 0.38, c.b * 0.35, c.a))
 	elif tp.contains("wall") or tp.contains("stone") or tp.contains("slate"):
 		## The tint is already 1.0 on most of these, so red cannot go up - the warmth has to come
 		## from pulling the blue down, which is what the built walls do with 0.86.
@@ -6020,3 +6039,116 @@ func _tint_one(m: Material, gi: GeometryInstance3D, surface: int) -> Vector2i:
 	else:
 		gi.material_override = d
 	return Vector2i(1, 0) if tp.contains("roof") else Vector2i(0, 1)
+
+## Name the surface behind a pixel. Every GeometryInstance3D gets a flat, unshaded colour of its own,
+## the frame is written out, and the colour under a pixel names the node. AABB and collider probes both
+## lied about this frame - a gazebo collider stood in front of the castle wall, and the wall itself has
+## no collider - so this asks the renderer instead.
+func _pick_frame(path: String) -> void:
+	## Flat colours only survive if nothing re-maps them: the night grade's tonemap and glow turned the
+	## first pick frame into near-white and no colour could be read back.
+	for we in get_tree().root.find_children("*", "WorldEnvironment", true, false):
+		var w := we as WorldEnvironment
+		if w != null and w.environment != null:
+			w.environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+			w.environment.glow_enabled = false
+			w.environment.fog_enabled = false
+			w.environment.adjustment_enabled = false
+	## Rendering flat colours did not survive the night grade (the whole frame came back lavender), so
+	## this asks the geometry itself: ray against the triangles of every mesh whose box the ray crosses.
+	var cam0 := get_viewport().get_camera_3d()
+	if cam0 != null:
+		for pt in [Vector2(70, 190), Vector2(115, 235), Vector2(290, 335), Vector2(305, 345)]:
+			var o := cam0.project_ray_origin(pt)
+			var d := cam0.project_ray_normal(pt)
+			var hits: Array = []
+			for gi2 in get_tree().root.find_children("*", "MeshInstance3D", true, false):
+				var m2 := gi2 as MeshInstance3D
+				if m2 == null or m2.mesh == null or not m2.is_visible_in_tree():
+					continue
+				var ab: AABB = m2.global_transform * m2.get_aabb()
+				if _ray_box(o, d, ab) < 0.0:
+					continue
+				var t := _ray_mesh(o, d, m2)
+				if t > 0.0:
+					var mname := ""
+					if m2.mesh.get_surface_count() > 0:
+						var mm: Material = m2.get_surface_override_material(0)
+						if mm == null:
+							mm = m2.mesh.surface_get_material(0)
+						if mm is ShaderMaterial:
+							var tx: Variant = (mm as ShaderMaterial).get_shader_parameter("albedo_tex")
+							mname = String((tx as Texture2D).resource_path).get_file() if tx is Texture2D else "shader"
+						elif mm != null:
+							mname = mm.get_class()
+					hits.append([t, String(m2.name), String(m2.mesh.resource_path).get_file(), mname])
+			hits.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+			print("[GEOPICK] %s nearest=%s" % [str(pt), str(hits.slice(0, 3))])
+		var idx2 := 0
+		idx2 += 0
+	var idx := 0
+	var table: Array = []
+	for gi in get_tree().root.find_children("*", "GeometryInstance3D", true, false):
+		var g := gi as GeometryInstance3D
+		if g == null or not g.is_visible_in_tree():
+			continue
+		var nm := String(g.name)
+		if nm.contains("SkyBackdrop") or nm.contains("Sky"):
+			continue
+		var col := Color8(idx % 256, int(idx / 256) % 256, 200, 255)
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = col
+		g.material_override = m
+		table.append([idx, nm, String(g.get_parent().name) if g.get_parent() != null else "", col])
+		idx += 1
+	for row in table:
+		print("[PICK] %d %s/%s rgb=(%d,%d,%d)" % [int(row[0]), String(row[2]), String(row[1]),
+			int((row[3] as Color).r8), int((row[3] as Color).g8), int((row[3] as Color).b8)])
+	for i in 4:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	print("[PICK] wrote %s with %d nodes" % [path, idx])
+
+## Moller-Trumbore against every triangle of the mesh, in the mesh's own space. Returns the distance
+## along the ray in world units, or -1.
+func _ray_mesh(origin: Vector3, dir: Vector3, mi: MeshInstance3D) -> float:
+	var xf := mi.global_transform.affine_inverse()
+	var o: Vector3 = xf * origin
+	var d: Vector3 = (xf.basis * dir).normalized()
+	var best := -1.0
+	for si in mi.mesh.get_surface_count():
+		var arr: Array = mi.mesh.surface_get_arrays(si)
+		if arr.size() <= Mesh.ARRAY_VERTEX:
+			continue
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var idxs: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+		var tri_n: int = int(idxs.size() / 3) if idxs.size() > 0 else int(verts.size() / 3)
+		for ti in tri_n:
+			var ia: int = idxs[ti * 3] if idxs.size() > 0 else ti * 3
+			var ib: int = idxs[ti * 3 + 1] if idxs.size() > 0 else ti * 3 + 1
+			var ic: int = idxs[ti * 3 + 2] if idxs.size() > 0 else ti * 3 + 2
+			var t := _ray_tri(o, d, verts[ia], verts[ib], verts[ic])
+			if t > 0.0 and (best < 0.0 or t < best):
+				best = t
+	return best * mi.global_transform.basis.get_scale().length() / sqrt(3.0) if best > 0.0 else -1.0
+
+func _ray_tri(o: Vector3, d: Vector3, a: Vector3, b: Vector3, c: Vector3) -> float:
+	var e1 := b - a
+	var e2 := c - a
+	var p := d.cross(e2)
+	var det := e1.dot(p)
+	if absf(det) < 1e-8:
+		return -1.0
+	var inv := 1.0 / det
+	var tv := o - a
+	var u := tv.dot(p) * inv
+	if u < 0.0 or u > 1.0:
+		return -1.0
+	var q := tv.cross(e1)
+	var v := d.dot(q) * inv
+	if v < 0.0 or u + v > 1.0:
+		return -1.0
+	var t := e2.dot(q) * inv
+	return t if t > 1e-5 else -1.0
