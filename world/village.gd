@@ -1395,12 +1395,11 @@ func _build_landmarks() -> void:
 		var n := _place(str(spot["piece"]), spot["pos"], 0.0, spot["fit"].x, spot["fit"].y, true)
 		if n != null:
 			landmarks += 1
-			## The round tower is the one landmark that stands in the castle's frame, and it is an
-			## imported GLB with its own cold materials, so the castle's warm stone never reached it:
-			## the art director measured R-B -34.8 there while the castle read neutral. Its materials
-			## are warmed here by the same factors, on a copy - the asset on disk is untouched.
-			if str(spot["piece"]) == "round_tower":
-				_warm_imported_stone("round_tower", 1.10, 0.72)
+			## Every imported landmark, not just the round tower. These are GLBs with their own cold
+			## materials, so the castle's warm stone never reaches them: the art director measured
+			## R-B -34.8 on the round tower while the castle read neutral, and -46.0 on the live build.
+			## Warming one landmark was the narrow fix; the stone the player walks past is all of them.
+			_warm_imported_stone(str(spot["piece"]), 1.10, 0.72)
 
 
 # ---------------------------------------------------------------- skyline

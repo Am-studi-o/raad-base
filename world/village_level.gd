@@ -1575,7 +1575,7 @@ func _prop_probe() -> void:
 	# middle names the surface instead of leaving it to a guess from the picture
 	if cam != null:
 		var space := get_world_3d().direct_space_state
-		for pt in [Vector2(8, 400), Vector2(30, 620), Vector2(195, 420), Vector2(360, 300)]:
+		for pt in [Vector2(270, 320), Vector2(290, 335), Vector2(305, 345), Vector2(70, 190), Vector2(115, 235)]:
 			var origin := cam.project_ray_origin(pt)
 			var dir := cam.project_ray_normal(pt)
 			var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * 60.0, 1)
@@ -3010,15 +3010,15 @@ func _fire_debug(cam: Camera3D) -> void:
 ## Only the mesh at that spot is touched - the same town_house asset elsewhere in the village keeps
 ## its own look.
 func _slate_the_review_house() -> void:
-	var spot := Vector3(83.0, 0.0, 8.0)
 	var n := 0
+	## Every imported house, not the one the review happened to look at: the roof the art director
+	## measured was the brightest mass in the frame, and slating a single house leaves the rest of the
+	## street reading as pale tiles.
 	for gi in get_tree().root.find_children("*", "MeshInstance3D", true, false):
 		var mi := gi as MeshInstance3D
 		if mi == null or mi.mesh == null:
 			continue
 		if not mi.mesh.resource_path.contains("town_house"):
-			continue
-		if Vector2(mi.global_position.x - spot.x, mi.global_position.z - spot.z).length() > 9.0:
 			continue
 		for i in mi.mesh.get_surface_count():
 			var m: Material = mi.get_surface_override_material(i)
