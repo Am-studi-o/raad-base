@@ -99,6 +99,8 @@ func _ready() -> void:
 			_jump_test()
 		if _arg("--locktest") != "":
 			_lock_test()
+		if _arg("--waveengage") != "":
+			_wave_engage()
 		if _arg("--chesttest") != "":
 			_chest_test()
 		if _arg("--crowhurt") != "":
@@ -549,7 +551,14 @@ func _spawn_wave_two() -> void:
 	var kinds := [1, 3, 0, 2]
 	_army_units.clear()
 	for i in spots.size():
-		_army_units.append(CROW_UNITS.spawn(army, int(kinds[i]), spots[i], PI))
+		var u: Node3D = CROW_UNITS.spawn(army, int(kinds[i]), spots[i], PI)
+		## The wave exists to press the player, but the road is 26 m long and a crow's own detect
+		## range is 12-18 m: spawned at the gate with the hero up the street they stood there for ever
+		## (measured: 20 s of game time, nearest 25.84 m, hero hp unchanged at 100). They are told to
+		## notice him from where he stands.
+		var reach: float = u.global_position.distance_to(player.global_position) + 4.0
+		u.set("detect_range", maxf(float(u.get("detect_range")), reach))
+		_army_units.append(u)
 	print("[WAVE] first wave cleared, second wave up: units=%d" % spots.size())
 
 
@@ -1806,3 +1815,36 @@ func _playthrough_tower() -> void:
 		(card as CanvasLayer).visible = false
 	player.global_position = Vector3(0.0, 0.4, 46.5)
 	print("[PLAY] 7 hero on the return road; waiting for the village")
+
+## Does the second wave actually come? `--wavetest` proves it spawns; this stands the hero still after
+## wave 1 falls and watches whether the four close the distance and hit him. The enemy's spawn grace is
+## 6 s of WALL clock and a headless run covers 20 s of game time in 3 s of wall, so the wait below is
+## wall time - without it the four are still inside their grace and nothing moves.
+func _wave_engage() -> void:
+	for i in 90:
+		await get_tree().process_frame
+	for u in _army_units:
+		if is_instance_valid(u) and u.get("health_system") != null:
+			(u.get("health_system") as Node).call("take_damage", 999)
+	for i in 60:
+		await get_tree().process_frame
+	var hs = player.get("health_system")
+	print("[ENGAGE] wave=%d units=%d hero hp=%d at %s" % [
+		_wave, _army_units.size(), int(hs.get("current_health")), str(player.global_position.round())])
+	var wall0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - wall0 < 7000:
+		await get_tree().process_frame
+	for t in 10:
+		for i in 60:
+			await get_tree().process_frame
+		var nearest := 9999.0
+		var alive := 0
+		for u in _army_units:
+			if is_instance_valid(u):
+				var uh = u.get("health_system")
+				if uh != null and int(uh.get("current_health")) > 0:
+					alive += 1
+					nearest = minf(nearest, player.global_position.distance_to((u as Node3D).global_position))
+		print("[ENGAGE] t=%ds alive=%d nearest=%.2f m hero hp=%d" % [
+			(t + 1) * 2, alive, nearest, int(hs.get("current_health"))])
+	get_tree().quit()
