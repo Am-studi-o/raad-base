@@ -28,6 +28,7 @@ var _veg := {}
 var _front_cam := false
 var _knight_demo: Node3D = null
 var _fps_label: Label = null
+var _shader_dressed := false
 
 
 func _build_test_ramp() -> void:
@@ -1522,6 +1523,12 @@ func _budget_lights(delta: float) -> void:
 		print("[LIGHTS] pool=%d on=%d cam=%s" % [_light_pool.size(), mini(LIGHT_BUDGET, _light_pool.size()), str(cam != null)])
 
 func _process(_delta: float) -> void:
+	## The roof and castle surfaces are shader materials, and the pass that tints them has to run
+	## whatever path the level took to get here: the review's frame is captured early, before some of
+	## _ready's awaits have returned.
+	if not _shader_dressed:
+		_shader_dressed = true
+		_shader_stone_and_slate()
 	_budget_lights(_delta)
 	_tick_troll_field(_delta)
 	_keep_sky_backdrop()
@@ -1578,12 +1585,27 @@ func _prop_probe() -> void:
 		for pt in [Vector2(270, 320), Vector2(290, 335), Vector2(305, 345), Vector2(70, 190), Vector2(115, 235)]:
 			var origin := cam.project_ray_origin(pt)
 			var dir := cam.project_ray_normal(pt)
-			var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * 60.0, 1)
-			var hit := space.intersect_ray(q)
-			if hit.is_empty():
-				print("[RAYPROBE] %s no hit" % str(pt))
-			else:
-				print("[RAYPROBE] %s hit=%s at %s d=%.2f" % [str(pt), str(hit.collider.name), str(hit.position), origin.distance_to(hit.position)])
+			## Colliders do not line up with what the pixel shows (a gazebo collider 20 m out covers the
+			## castle wall, and the wall has no collider at all), so name the surface by walking the
+			## visual meshes and keeping the ones whose world AABB the ray actually crosses.
+			var cands: Array = []
+			for vi in get_tree().root.find_children("*", "MeshInstance3D", true, false):
+				var mi2 := vi as MeshInstance3D
+				if mi2 == null or mi2.mesh == null or not mi2.is_visible_in_tree():
+					continue
+				var ab: AABB = mi2.global_transform * mi2.get_aabb()
+				var hit_t := _ray_box(origin, dir, ab)
+				if hit_t > 0.0:
+					var mat_name := ""
+					if mi2.mesh.get_surface_count() > 0:
+						var mm: Material = mi2.get_surface_override_material(0)
+						if mm == null:
+							mm = mi2.mesh.surface_get_material(0)
+						if mm != null:
+							mat_name = String(mm.resource_name)
+					cands.append([hit_t, String(mi2.name), String(mi2.mesh.resource_path).get_file(), mat_name])
+			cands.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+			print("[PIXPROBE] %s nearest=%s" % [str(pt), str(cands.slice(0, 3))])
 	for n in get_tree().root.find_children("*", "Node3D", true, false):
 		if str(n.name) == "Inn" or str(n.name) == "MarketStand_1":
 			var vis := n as VisualInstance3D
@@ -3036,6 +3058,105 @@ func _slate_the_review_house() -> void:
 				mi.set_surface_override_material(i, d)
 				n += 1
 	print("[SLATE] house surfaces=%d" % n)
+	_slate_every_roof()
+
+## The kit's own roofs go through KIT_TEX, but an imported house brings its own materials and its own
+## names: the roof the art review measured at luma 93-96 is one of those, and no pass touched it. This
+## one works by name - a mesh or a material that says roof, tile, shingle or slate - so it does not
+## depend on which kit the piece came from.
+func _slate_every_roof() -> void:
+	var n := 0
+	for gi in get_tree().root.find_children("*", "MeshInstance3D", true, false):
+		var mi := gi as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var path_l := String(mi.mesh.resource_path).to_lower()
+		var node_l := String(mi.name).to_lower()
+		for i in mi.mesh.get_surface_count():
+			var m: Material = mi.get_surface_override_material(i)
+			if m == null:
+				m = mi.mesh.surface_get_material(i)
+			if m == null or not (m is StandardMaterial3D):
+				continue
+			var mn := String(m.resource_name).to_lower()
+			var is_roof := mn.contains("roof") or mn.contains("tile") or mn.contains("shingle") \
+				or mn.contains("slate") or node_l.contains("roof") or path_l.contains("roof")
+			if not is_roof:
+				continue
+			var d: StandardMaterial3D = (m as StandardMaterial3D).duplicate()
+			d.albedo_color = d.albedo_color * Color(0.24, 0.245, 0.25)
+			d.roughness = 1.0
+			d.metallic = 0.0
+			mi.set_surface_override_material(i, d)
+			n += 1
+	print("[SLATE] all roofs surfaces=%d" % n)
+	_shader_stone_and_slate()
+
+## The house and castle surfaces are not StandardMaterial3D at all: they are the triplanar PBR shader
+## with an `albedo_tex` and a `tint`. The roof carried tint (0.42, 0.44, 0.48) - lighter than the stone
+## around it and leaning blue - and the castle wall carried (1.0, 1.0, 1.0), i.e. nothing. That is why
+## every material pass above moved no pixel the art review measured.
+func _shader_stone_and_slate() -> void:
+	var roofs := 0
+	var stones := 0
+	for gi in get_tree().root.find_children("*", "MeshInstance3D", true, false):
+		var mi := gi as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var m: Material = mi.get_surface_override_material(i)
+			if m == null:
+				m = mi.mesh.surface_get_material(i)
+			if not (m is ShaderMaterial):
+				continue
+			var sm := m as ShaderMaterial
+			var tex: Variant = sm.get_shader_parameter("albedo_tex")
+			if not (tex is Texture2D):
+				continue
+			var tp := String((tex as Texture2D).resource_path).to_lower()
+			var tint: Variant = sm.get_shader_parameter("tint")
+			var c: Color = tint if tint is Color else Color(1, 1, 1, 1)
+			var d := sm.duplicate() as ShaderMaterial
+			if tp.contains("roof") or tp.contains("slate") and tp.contains("roof"):
+				## Down and neutral: a slate reads cold from the moon, not from its own albedo.
+				d.set_shader_parameter("tint", Color(c.r * 0.42, c.g * 0.40, c.b * 0.37, c.a))
+				mi.set_surface_override_material(i, d)
+				roofs += 1
+			elif tp.contains("castle_wall") or tp.contains("stone_wall") or tp.contains("old_stone"):
+				## The castle's own warm stone: red up, blue down, the same factors the built walls use.
+				d.set_shader_parameter("tint", Color(minf(c.r * 1.30, 1.0), c.g * 1.02, c.b * 0.70, c.a))
+				mi.set_surface_override_material(i, d)
+				stones += 1
+	print("[SHADERTINT] roofs=%d stones=%d" % [roofs, stones])
+	if OS.get_environment("RAAD_MATNAMES") != "":
+		var cam := get_viewport().get_camera_3d()
+		var cp := cam.global_position if cam != null else Vector3.ZERO
+		for gi in get_tree().root.find_children("*", "MeshInstance3D", true, false):
+			var mi := gi as MeshInstance3D
+			if mi == null or mi.mesh == null:
+				continue
+			if mi.global_position.distance_to(cp) > 26.0:
+				continue
+			for i in mi.mesh.get_surface_count():
+				var m: Material = mi.get_surface_override_material(i)
+				var src := "override"
+				if m == null:
+					m = mi.mesh.surface_get_material(i)
+					src = "surface"
+				var mn := String(m.resource_name) if m != null else "null"
+				var cls := m.get_class() if m != null else "-"
+				var alb := ""
+				if m is StandardMaterial3D:
+					var c: Color = (m as StandardMaterial3D).albedo_color
+					alb = " albedo=(%.2f,%.2f,%.2f)" % [c.r, c.g, c.b]
+				if m is ShaderMaterial:
+					var sm := m as ShaderMaterial
+					var tex: Variant = sm.get_shader_parameter("albedo_tex")
+					var tintv: Variant = sm.get_shader_parameter("tint")
+					print("[MATNAME]   shader tex=%s tint=%s" % [
+						str(tex.resource_path) if tex is Texture2D else str(tex), str(tintv)])
+				print("[MATNAME] %s s%d %s name='%s' cls=%s%s d=%.1f" % [
+					String(mi.name), i, src, mn, cls, alb, mi.global_position.distance_to(cp)])
 
 
 ## Which drawn objects have no material at all. The engine logs "Parameter material is null" for
@@ -5851,3 +5972,28 @@ func _sprint_test() -> void:
 	mvr.action = "move_up"
 	mvr.pressed = false
 	Input.parse_input_event(mvr)
+
+## Slab test: where along the ray does it enter the box? -1 when it misses.
+func _ray_box(origin: Vector3, dir: Vector3, box: AABB) -> float:
+	var tmin := 0.0
+	var tmax := 1e9
+	for axis in 3:
+		var o: float = origin[axis]
+		var d: float = dir[axis]
+		var lo: float = box.position[axis]
+		var hi: float = lo + box.size[axis]
+		if absf(d) < 1e-6:
+			if o < lo or o > hi:
+				return -1.0
+		else:
+			var t1: float = (lo - o) / d
+			var t2: float = (hi - o) / d
+			if t1 > t2:
+				var tt := t1
+				t1 = t2
+				t2 = tt
+			tmin = maxf(tmin, t1)
+			tmax = minf(tmax, t2)
+			if tmin > tmax:
+				return -1.0
+	return tmin if tmax > 0.0 else -1.0
