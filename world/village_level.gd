@@ -3097,6 +3097,8 @@ func _slate_every_roof() -> void:
 ## around it and leaning blue - and the castle wall carried (1.0, 1.0, 1.0), i.e. nothing. That is why
 ## every material pass above moved no pixel the art review measured.
 func _shader_stone_and_slate() -> void:
+	## Both kinds: the castle and the ramparts are batched into MultiMeshInstance3D, and a pass that
+	## only walks MeshInstance3D tints the houses and leaves the wall the review measured untouched.
 	var roofs := 0
 	var stones := 0
 	for gi in get_tree().root.find_children("*", "MeshInstance3D", true, false):
@@ -3107,26 +3109,20 @@ func _shader_stone_and_slate() -> void:
 			var m: Material = mi.get_surface_override_material(i)
 			if m == null:
 				m = mi.mesh.surface_get_material(i)
-			if not (m is ShaderMaterial):
-				continue
-			var sm := m as ShaderMaterial
-			var tex: Variant = sm.get_shader_parameter("albedo_tex")
-			if not (tex is Texture2D):
-				continue
-			var tp := String((tex as Texture2D).resource_path).to_lower()
-			var tint: Variant = sm.get_shader_parameter("tint")
-			var c: Color = tint if tint is Color else Color(1, 1, 1, 1)
-			var d := sm.duplicate() as ShaderMaterial
-			if tp.contains("roof") or tp.contains("slate") and tp.contains("roof"):
-				## Down and neutral: a slate reads cold from the moon, not from its own albedo.
-				d.set_shader_parameter("tint", Color(c.r * 0.42, c.g * 0.40, c.b * 0.37, c.a))
-				mi.set_surface_override_material(i, d)
-				roofs += 1
-			elif tp.contains("castle_wall") or tp.contains("stone_wall") or tp.contains("old_stone"):
-				## The castle's own warm stone: red up, blue down, the same factors the built walls use.
-				d.set_shader_parameter("tint", Color(minf(c.r * 1.30, 1.0), c.g * 1.02, c.b * 0.70, c.a))
-				mi.set_surface_override_material(i, d)
-				stones += 1
+			var done := _tint_one(m, mi, i)
+			roofs += int(done.x)
+			stones += int(done.y)
+	for gi in get_tree().root.find_children("*", "MultiMeshInstance3D", true, false):
+		var mmi := gi as MultiMeshInstance3D
+		if mmi == null or mmi.multimesh == null or mmi.multimesh.mesh == null:
+			continue
+		## A MultiMesh has one material for the whole batch, not one per surface.
+		var m2: Material = mmi.material_override
+		if m2 == null and mmi.multimesh.mesh.get_surface_count() > 0:
+			m2 = mmi.multimesh.mesh.surface_get_material(0)
+		var done2 := _tint_one(m2, mmi, -1)
+		roofs += int(done2.x)
+		stones += int(done2.y)
 	print("[SHADERTINT] roofs=%d stones=%d" % [roofs, stones])
 	if OS.get_environment("RAAD_MATNAMES") != "":
 		var cam := get_viewport().get_camera_3d()
@@ -3135,7 +3131,7 @@ func _shader_stone_and_slate() -> void:
 			var mi := gi as MeshInstance3D
 			if mi == null or mi.mesh == null:
 				continue
-			if mi.global_position.distance_to(cp) > 26.0:
+			if mi.global_position.distance_to(cp) > 70.0:
 				continue
 			for i in mi.mesh.get_surface_count():
 				var m: Material = mi.get_surface_override_material(i)
@@ -5997,3 +5993,30 @@ func _ray_box(origin: Vector3, dir: Vector3, box: AABB) -> float:
 			if tmin > tmax:
 				return -1.0
 	return tmin if tmax > 0.0 else -1.0
+
+## Warm or darken one material in place, on a copy. Returns (roof, stone) as 1/0 each.
+func _tint_one(m: Material, gi: GeometryInstance3D, surface: int) -> Vector2i:
+	if not (m is ShaderMaterial):
+		return Vector2i.ZERO
+	var sm := m as ShaderMaterial
+	var tex: Variant = sm.get_shader_parameter("albedo_tex")
+	if not (tex is Texture2D):
+		return Vector2i.ZERO
+	var tp := String((tex as Texture2D).resource_path).to_lower()
+	var tint: Variant = sm.get_shader_parameter("tint")
+	var c: Color = tint if tint is Color else Color(1, 1, 1, 1)
+	var d := sm.duplicate() as ShaderMaterial
+	if tp.contains("roof") or (tp.contains("slate") and tp.contains("roof")):
+		## Down and neutral: a slate reads cold from the moon, not from its own albedo.
+		d.set_shader_parameter("tint", Color(c.r * 0.42, c.g * 0.40, c.b * 0.37, c.a))
+	elif tp.contains("wall") or tp.contains("stone") or tp.contains("slate"):
+		## The tint is already 1.0 on most of these, so red cannot go up - the warmth has to come
+		## from pulling the blue down, which is what the built walls do with 0.86.
+		d.set_shader_parameter("tint", Color(minf(c.r * 1.15, 1.0), c.g, c.b * 0.66, c.a))
+	else:
+		return Vector2i.ZERO
+	if surface >= 0 and gi is MeshInstance3D:
+		(gi as MeshInstance3D).set_surface_override_material(surface, d)
+	else:
+		gi.material_override = d
+	return Vector2i(1, 0) if tp.contains("roof") else Vector2i(0, 1)
