@@ -31,6 +31,9 @@ const STOP_DISTANCE := 2.0
 @export var move_speed : float = 1.6
 @export var turn_speed : float = 6.0
 @export var attack_damage : int = 12
+## Same impact freeze the tower's crow units use, in both directions: the village and the tower have to
+## feel the same, or a hit reads differently depending on which level you are standing in.
+@export var hit_stop_time : float = CombatConfig.HITSTOP_TIME
 
 var health : int = 100
 ## Sidestep state: how many frames without progress, which way to step, and until when.
@@ -375,6 +378,7 @@ func _strike() -> void:
 	if hs != null and hs.has_method("take_damage"):
 		print("[TROLL] %s t=%d hit player dmg=%d hp=%d d=%.2f" % [name, Time.get_ticks_msec(), attack_damage, int(hs.get("current_health")), to.length()])
 		hs.take_damage(attack_damage)
+		HitStop.freeze(get_tree(), hit_stop_time)
 	elif _player.has_method("take_damage"):
 		print("[TROLL] t=%d hit player dmg=%d" % [Time.get_ticks_msec(), attack_damage])
 		_player.take_damage(attack_damage)
@@ -392,6 +396,7 @@ func hit(_by_who, _by_what) -> void:
 		dmg = int(_by_what.power)
 	health = maxi(0, health - dmg)
 	print("[TROLL] t=%d damage %d hp=%d" % [Time.get_ticks_msec(), dmg, health])
+	HitStop.freeze(get_tree(), hit_stop_time)
 	if health <= 0:
 		_die()
 	else:

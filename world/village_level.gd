@@ -5791,9 +5791,18 @@ func _heavy_test() -> void:
 	var t_end := -1
 	var min_scale := 1.0
 	var pos_damage := -1.0
+	var freezes := 0
+	var was_frozen := false
+	var game_advance := 0.0
 	while Time.get_ticks_msec() - t_press < 6000:
 		await get_tree().process_frame
 		min_scale = minf(min_scale, Engine.time_scale)
+		var frozen_now := Engine.time_scale < 0.5
+		if frozen_now and not was_frozen:
+			freezes += 1
+		was_frozen = frozen_now
+		if ap3 != null and ap3.current_animation != "" and t_end < 0:
+			game_advance = maxf(game_advance, ap3.current_animation_position)
 		if t_damage < 0 and int(troll.get("health")) < hp0:
 			t_damage = Time.get_ticks_msec() - t_press
 			if ap3 != null:
@@ -5807,6 +5816,8 @@ func _heavy_test() -> void:
 		t_damage, t_end, min_scale])
 	print("[HEAVY] damage landed at clip position %.3f s of a %.3f s clip played at %.2f" % [
 		pos_damage, 0.950, 0.86])
+	print("[HEAVY] freezes seen=%d, total wall %d ms, game time advanced %.3f s, time_scale now %.2f" % [
+		freezes, t_end, game_advance, Engine.time_scale])
 
 ## Sprint: hold the dash button while moving and see whether the hero actually goes faster than a walk.
 ## `--walktest=<clip>` cannot answer this - it plays the clip but the body keeps the walk speed, which is
