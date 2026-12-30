@@ -80,6 +80,14 @@ var _light_rig = null
 var _bar_muted := false
 ## Milliseconds since this enemy spawned; see _tick_idle().
 var _spawn_ms := 0
+## The grace is the same six seconds for every creature, but it only starts once the hero is in range -
+## and, for a creature that starts the level already in range, once the hero has actually moved. A
+## player who has not touched the controls cannot be killed by something that spawned next to him.
+var _grace_started_ms := -1
+var _hero_start := Vector3.ZERO
+var _hero_seen := false
+var _hold_until_move := false
+var _hold_checked := false
 ## Exposed so a test harness can start the fight immediately; the game keeps the six seconds.
 @export var spawn_grace_ms : float = 6000.0
 var _spawn_position : Vector3
@@ -170,7 +178,7 @@ func _tick_idle(distance: float) -> void:
 	## A spawn grace: an enemy that spawns four metres from the hero and notices him on the first
 	## frame kills a player who is still reading the screen. Six seconds of standing still, then the
 	## fight starts. No combat number is touched.
-	if Time.get_ticks_msec() - _spawn_ms < spawn_grace_ms:
+	if not _grace_done(distance):
 		return
 	if distance <= detect_range:
 		_set_state(state.CHASE)
@@ -449,3 +457,22 @@ func _on_target_spotted(_spotted_target) -> void:
 
 func _on_animation_measured(new_length) -> void:
 	anim_length = new_length - 0.05
+
+## True when the six-second grace is over. The clock starts when the hero is first inside notice range;
+## if he was already inside it when the creature spawned, it starts when he first moves.
+func _grace_done(_distance: float) -> bool:
+	var now := Time.get_ticks_msec()
+	if not _hold_checked and _player != null and is_instance_valid(_player):
+		_hold_checked = true
+		_hold_until_move = not bool(_player.get("hero_moved"))
+		if not _hold_until_move:
+			_grace_started_ms = _spawn_ms
+	if _hold_until_move:
+		if _player != null and is_instance_valid(_player) and bool(_player.get("hero_moved")):
+			_hold_until_move = false
+			_grace_started_ms = now
+		else:
+			return false
+	if _grace_started_ms < 0:
+		_grace_started_ms = _spawn_ms
+	return now - _grace_started_ms >= int(spawn_grace_ms)

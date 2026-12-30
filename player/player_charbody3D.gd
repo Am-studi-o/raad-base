@@ -145,6 +145,12 @@ const AnimArmFix := preload("res://player/anim_arm_fix.gd")
 ## Set by the capture harness (--demo=speed,clip,seconds,prefix,dir); 0 disables it.
 var demo_speed :float = 0.0
 var demo_dir :Vector3 = Vector3.ZERO
+## Has the hero actually travelled since the level loaded? Creatures that the level drops on top of
+## him hold their spawn grace until he touches the controls, so a player who is still reading the
+## screen cannot be killed by something that spawned on his head.
+var hero_moved : bool = false
+var _hero_start : Vector3 = Vector3.ZERO
+var _hero_start_known : bool = false
 @onready var speed = default_speed
 
 
@@ -258,6 +264,11 @@ func _physics_process(_delta):
 			
 	set_root_move(_delta)
 	move_and_slide()
+	if not _hero_start_known:
+		_hero_start = global_position
+		_hero_start_known = true
+	elif not hero_moved and global_position.distance_to(_hero_start) > 0.5:
+		hero_moved = true
 	## The map corner is where two wall boxes meet: a capsule pushed into that wedge has its slide
 	## cancelled on both axes and stands still while the player pushes. Keep the body half a metre
 	## inside the walls so the wedge is never reachable.

@@ -1829,6 +1829,19 @@ func _playthrough_tower() -> void:
 func _wave_engage() -> void:
 	for i in 90:
 		await get_tree().process_frame
+	## The hero has to have taken a step for this to be the situation the game is actually in: he walked
+	## up the tower to get here. A creature that spawns while the hero has never moved holds its grace.
+	var p0 := player.global_position
+	player.set("demo_dir", Vector3(0.0, 0.0, -1.0))
+	player.set("demo_speed", 1.6)
+	var mf := 0
+	while mf < 90 and player.global_position.distance_to(p0) < 1.2:
+		await get_tree().process_frame
+		mf += 1
+	player.set("demo_dir", Vector3.ZERO)
+	player.set("demo_speed", 0.0)
+	print("[ENGAGE] hero stepped %.2f m, hero_moved=%s" % [
+		player.global_position.distance_to(p0), str(player.get("hero_moved"))])
 	for u in _army_units:
 		if is_instance_valid(u) and u.get("health_system") != null:
 			(u.get("health_system") as Node).call("take_damage", 999)

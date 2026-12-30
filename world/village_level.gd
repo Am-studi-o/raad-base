@@ -5397,3 +5397,31 @@ func _spawn_watch() -> void:
 	print("[SPAWN] after 9 s of wall time in reach: hp=%d nearest=%.1f" % [
 		int(hs.get("current_health")),
 		player.global_position.distance_to((get_tree().get_nodes_in_group("targets")[0] as Node3D).global_position)])
+	## A creature that spawns already inside notice range starts its grace when the hero first moves.
+	## So: take one step, then stand still and watch whether the grace runs out and the hits land.
+	var p0 := player.global_position
+	player.set("demo_dir", Vector3(0.0, 0.0, -1.0))
+	player.rotation.y = atan2(0.0, 1.0)
+	player.set("demo_speed", 1.6)
+	var frames := 0
+	while frames < 90 and player.global_position.distance_to(p0) < 1.2:
+		await get_tree().process_frame
+		frames += 1
+	player.set("demo_dir", Vector3.ZERO)
+	player.set("demo_speed", 0.0)
+	print("[SPAWN] hero moved %.2f m in %d frames, then stood still" % [
+		player.global_position.distance_to(p0), frames])
+	var series2 := []
+	for t in 12:
+		for i in 30:
+			await get_tree().process_frame
+		var near2 := 9999.0
+		for e in get_tree().get_nodes_in_group("targets"):
+			if is_instance_valid(e) and e.get_script() != null and str(e.get_script().resource_path).ends_with("troll_enemy.gd"):
+				near2 = minf(near2, player.global_position.distance_to((e as Node3D).global_position))
+		series2.append("t=%ds nearest=%.1f hp=%d" % [t + 1, near2, int(hs.get("current_health"))])
+	print("[SPAWN] after the move: %s" % str(series2))
+	var wall2 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - wall2 < 14000:
+		await get_tree().process_frame
+	print("[SPAWN] 14 s of wall time after the move: hp=%d" % int(hs.get("current_health")))

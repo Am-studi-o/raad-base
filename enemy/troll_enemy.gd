@@ -39,6 +39,15 @@ var _sidestep_sign : float = 1.0
 var _sidestep_until : float = 0.0
 var _last_pos : Vector3 = Vector3.ZERO
 var _last_d : float = 0.0
+## Same rule as the crow units: six seconds from the moment the hero is in range, and for a creature
+## that starts the level already in range, six seconds from his first move.
+@export var spawn_grace_ms : float = 6000.0
+var _grace_started_ms : int = -1
+var _hero_start : Vector3 = Vector3.ZERO
+var _hero_seen : bool = false
+var _hold_until_move : bool = false
+var _hold_checked : bool = false
+var _spawn_ms : int = 0
 var dead := false
 ## One hit per swing: the second damage path in the same frame must be refused.
 var _hurt_lock_until := 0.0
@@ -136,6 +145,7 @@ func _fit_to_height(m: Node3D) -> void:
 
 
 func _ready() -> void:
+	_spawn_ms = Time.get_ticks_msec()
 	add_to_group("targets")
 	if stats != null:
 		health = stats.max_health
@@ -192,7 +202,7 @@ func _physics_process(delta: float) -> void:
 	## `_attacking` until the watchdog.
 	if _player == null or not is_instance_valid(_player):
 		_player = get_tree().get_first_node_in_group("player") as Node3D
-	if _player != null and not _attacking:
+	if _player != null and not _attacking and _troll_grace_done():
 		var to := _player.global_position - global_position
 		to.y = 0.0
 		var d := to.length()
@@ -329,3 +339,24 @@ func _die() -> void:
 
 func _now_s() -> float:
 	return float(Time.get_ticks_msec()) / 1000.0
+
+## See enemy_base_root_motion._grace_done: the clock starts when the hero is in range, or when he first
+## moves if he was already in range at the start.
+func _troll_grace_done() -> bool:
+	if _player == null or not is_instance_valid(_player):
+		return false
+	var now := Time.get_ticks_msec()
+	if not _hold_checked:
+		_hold_checked = true
+		_hold_until_move = not bool(_player.get("hero_moved"))
+		if not _hold_until_move:
+			_grace_started_ms = _spawn_ms
+	if _hold_until_move:
+		if bool(_player.get("hero_moved")):
+			_hold_until_move = false
+			_grace_started_ms = now
+		else:
+			return false
+	if _grace_started_ms < 0:
+		_grace_started_ms = _spawn_ms
+	return now - _grace_started_ms >= int(spawn_grace_ms)
