@@ -115,7 +115,8 @@ func _install() -> void:
 		print("[HUD] pause card wired to the top-right pause icon")
 	if open_credits or "--credits" in OS.get_cmdline_user_args():
 		credits.call("open")
-	_phone_readout(layer)
+	if _readout_wanted():
+		_phone_readout(layer)
 	print("[HUD] raad hud installed, template items hidden=", hid)
 	if OS.get_environment("RAAD_HUDDIAG") != "":
 		for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
@@ -215,3 +216,18 @@ func _update_readout() -> void:
 	var ms := int(1000.0 / maxf(float(fps), 1.0))
 	var draws := int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 	_readout_label.text = "%.1f · %d · %d · %d" % [float(_first_frame_ms) / 1000.0, fps, ms, draws]
+
+## The phone readout is a measuring tool, not part of the game. It used to be installed on every run and
+## sat in the middle of the frame for the first thirty seconds - the art review found "87.6 · 2 · 500 ·
+## 383" and the render-scale button in a published build. Now it only appears when the page or the
+## command line asks for it.
+func _readout_wanted() -> bool:
+	if OS.get_environment("RAAD_READOUT") != "":
+		return true
+	for a in OS.get_cmdline_user_args():
+		if a == "--readout":
+			return true
+	if OS.has_feature("web"):
+		var q := String(JavaScriptBridge.eval("window.location.search", true))
+		return q.contains("readout=1")
+	return false
