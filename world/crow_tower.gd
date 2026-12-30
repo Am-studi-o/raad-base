@@ -576,7 +576,7 @@ func _on_return(body: Node3D) -> void:
 	## The flag lives on the village's script as a static var, so it survives the scene change and
 	## puts the hero back at the gate. A PackedScene has no such property; the script does.
 	var vs: GDScript = load("res://world/village_level.gd")
-	vs.enter_from_tower = true
+	vs.set("enter_from_tower", true)
 	## Deferred for the same reason as the village's gate: this can arrive from the Area3D's
 	## body_entered, and a scene change inside a physics callback removes a CollisionObject mid-step.
 	get_tree().call_deferred("change_scene_to_file", VILLAGE_SCENE)

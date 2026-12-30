@@ -1423,6 +1423,13 @@ func _spawn_player() -> void:
 		player.rotation.y = -PI * 0.5
 		enter_from_tower = false
 		print("[GATE] returned from the crow tower at ", player.global_position)
+		## The playthrough's last step lives on this side of the scene change: the tower's coroutine
+		## dies with its scene, so the only place the round trip can be confirmed is here.
+		var tower_script: GDScript = load("res://world/crow_tower.gd")
+		if tower_script != null and bool(tower_script.get("playthrough")):
+			print("[PLAY] 8 back in the village: hero at %s, hp=%d, tower playthrough complete" % [
+				str(player.global_position.round()),
+				int((player.get("health_system") as Node).get("current_health")) if player.get("health_system") != null else -1])
 	_place_chest()
 	## The camera opens looking down the street, the way the hero faces. Left at its scene rotation
 	## the arm looked across the street at a house five metres away, so the first thing a player did
