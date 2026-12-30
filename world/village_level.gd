@@ -819,6 +819,10 @@ func _ready() -> void:
 		await _touch_test()
 		get_tree().quit(0)
 		return
+	if _arg("--spawnwatch") != "":
+		await _spawn_watch()
+		get_tree().quit(0)
+		return
 	if _arg("--playthrough") != "" and not playthrough:
 		_playthrough_start()
 	if _arg("--mousecredits") != "":
@@ -5366,3 +5370,30 @@ func _playthrough_start() -> void:
 	player.global_position = portal.global_position + Vector3(0.0, -1.6, 0.0)
 	print("[PLAY] 2 hero on the gate; waiting for the tower to load")
 	load("res://world/crow_tower.gd").set("playthrough", true)
+
+## The opening, measured: the hero stands still where the game puts him and every troll is printed.
+func _spawn_watch() -> void:
+	for i in 60:
+		await get_tree().process_frame
+	var hs = player.get("health_system")
+	print("[SPAWN] hero hp=%d at %s" % [int(hs.get("current_health")), str(player.global_position.round())])
+	var series := []
+	for t in 12:
+		for i in 30:
+			await get_tree().process_frame
+		var nearest := 9999.0
+		for e in get_tree().get_nodes_in_group("targets"):
+			if is_instance_valid(e) and e.get_script() != null and str(e.get_script().resource_path).ends_with("troll_enemy.gd"):
+				nearest = minf(nearest, player.global_position.distance_to((e as Node3D).global_position))
+		series.append("t=%ds nearest=%.1f hp=%d" % [t + 1, nearest, int(hs.get("current_health"))])
+		if int(hs.get("current_health")) <= 0:
+			break
+	print("[SPAWN] %s" % str(series))
+	## The troll's own attack cadence runs on WALL clock, and 12 s of game time here is well under a
+	## second of wall, so give it real time to swing before reading the health.
+	var wall1 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - wall1 < 9000:
+		await get_tree().process_frame
+	print("[SPAWN] after 9 s of wall time in reach: hp=%d nearest=%.1f" % [
+		int(hs.get("current_health")),
+		player.global_position.distance_to((get_tree().get_nodes_in_group("targets")[0] as Node3D).global_position)])

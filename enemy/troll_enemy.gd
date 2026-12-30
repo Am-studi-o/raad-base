@@ -33,6 +33,12 @@ const STOP_DISTANCE := 2.0
 @export var attack_damage : int = 12
 
 var health : int = 100
+## Sidestep state: how many frames without progress, which way to step, and until when.
+var _stuck : int = 0
+var _sidestep_sign : float = 1.0
+var _sidestep_until : float = 0.0
+var _last_pos : Vector3 = Vector3.ZERO
+var _last_d : float = 0.0
 var dead := false
 ## One hit per swing: the second damage path in the same frame must be refused.
 var _hurt_lock_until := 0.0
@@ -190,6 +196,7 @@ func _physics_process(delta: float) -> void:
 		var to := _player.global_position - global_position
 		to.y = 0.0
 		var d := to.length()
+		_last_d = d
 		var now_chasing := d < detect_range
 		if now_chasing != _chasing:
 			_chasing = now_chasing
@@ -199,6 +206,14 @@ func _physics_process(delta: float) -> void:
 			rotation.y = lerp_angle(rotation.y, want, clampf(turn_speed * delta, 0.0, 1.0))
 			if d > STOP_DISTANCE:
 				var dir := to.normalized()
+				## No navigation in this level: a creature that walks straight at the hero wedges itself
+				## on the first market stand and stands there for ever (measured in the village: Troll10
+				## pressed against Collider_MarketStand_1_22, velocity 0, for 24 s, hero 5.9 m away).
+				## When it stops making progress it steps sideways for a moment, alternating sides, so
+				## it walks around the prop instead of into it.
+				if _now_s() < _sidestep_until:
+					var perp := Vector3(-dir.z, 0.0, dir.x) * _sidestep_sign
+					dir = (dir * 0.3 + perp).normalized()
 				velocity.x = dir.x * move_speed
 				velocity.z = dir.z * move_speed
 				_play("walk")
@@ -213,6 +228,18 @@ func _physics_process(delta: float) -> void:
 			velocity.z = 0.0
 			_play("idle")
 	move_and_slide()
+	## Progress check, after the move: a chasing creature that has not moved is wedged.
+	if _chasing and _last_d > STOP_DISTANCE:
+		if global_position.distance_to(_last_pos) < 0.02:
+			_stuck += 1
+			if _stuck > 10:
+				_sidestep_sign = -_sidestep_sign
+				_sidestep_until = _now_s() + 0.9
+				_stuck = 0
+				print("[TROLL] %s sidestep at %s" % [name, str(global_position.round())])
+		else:
+			_stuck = 0
+	_last_pos = global_position
 
 func _now() -> float:
 	return Time.get_ticks_msec() / 1000.0
@@ -299,3 +326,6 @@ func _die() -> void:
 	set_process(false)
 	set_physics_process(false)
 	print("[TROLL] t=%d died" % Time.get_ticks_msec())
+
+func _now_s() -> float:
+	return float(Time.get_ticks_msec()) / 1000.0
