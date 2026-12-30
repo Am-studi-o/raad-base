@@ -783,6 +783,10 @@ func _ready() -> void:
 		await _potion_empty_test()
 		get_tree().quit(0)
 		return
+	if _arg("--trollduel") != "":
+		await _troll_duel()
+		get_tree().quit(0)
+		return
 	if _arg("--trolltest") != "":
 		await _troll_test()
 		get_tree().quit(0)
@@ -4927,7 +4931,16 @@ func _troll_test() -> void:
 		ev2.action = "use_weapon_light"
 		ev2.pressed = false
 		Input.parse_input_event(ev2)
-		for i in 45:
+		## The light swing's clip is 1.78 s and the hero is busy for all of it: a press every 45 frames
+		## (1.5 s) is refused as busy, which made this harness report one hit in six swings and read
+		## like the sword had stopped working.
+		for i in 70:
+			await get_tree().process_frame
+		## The troll's own hurt lock runs on wall clock. A headless run compresses 1.78 s of game time
+		## into about 60 ms of wall, so four of every five swings arrived inside the lock and this
+		## harness reported "LANDS ... dmg=20" with the health not moving. Wait the lock out.
+		var lock_until := float(troll.get("_hurt_lock_until"))
+		while Time.get_ticks_msec() / 1000.0 < lock_until + 0.05:
 			await get_tree().process_frame
 		var fwd: Vector3 = -player.global_transform.basis.z
 		fwd.y = 0.0
@@ -5425,3 +5438,123 @@ func _spawn_watch() -> void:
 	while Time.get_ticks_msec() - wall2 < 14000:
 		await get_tree().process_frame
 	print("[SPAWN] 14 s of wall time after the move: hp=%d" % int(hs.get("current_health")))
+
+## A real fight, both armed: the hero stands three metres from a troll and swings every time the game
+## lets him, and the troll does whatever it does. The question is not "can the sword hurt it" (that is
+## --trolltest, with the troll disarmed) but "can a player win this", and whether the troll's own swing
+## stuns the hero out of every attack he starts.
+func _troll_duel() -> void:
+	for i in 90:
+		await get_tree().process_frame
+	var troll: Node3D = null
+	for n in get_tree().get_nodes_in_group("targets"):
+		var b := n as Node3D
+		if b == null or not b.has_method("hit"):
+			continue
+		var scr: Script = b.get_script()
+		if scr != null and str(scr.resource_path).ends_with("troll_enemy.gd"):
+			troll = b
+			break
+	if troll == null:
+		print("[DUEL] no troll in the level")
+		return
+	var hs = player.get("health_system")
+	var ths = troll.get("health_system")
+	if String(_arg("--trollduel")) == "open":
+		## The opening as a player meets it: he takes one step where the game puts him and then fights
+		## whatever is coming, instead of being teleported next to a hand-picked troll.
+		var p0 := player.global_position
+		player.set("demo_dir", Vector3(0.0, 0.0, -1.0))
+		player.set("demo_speed", 1.6)
+		var mf := 0
+		while mf < 90 and player.global_position.distance_to(p0) < 1.2:
+			await get_tree().process_frame
+			mf += 1
+		player.set("demo_dir", Vector3.ZERO)
+		player.set("demo_speed", 0.0)
+		troll = null
+		for n in get_tree().get_nodes_in_group("targets"):
+			var b2 := n as Node3D
+			if b2 == null or b2.get_script() == null:
+				continue
+			if str(b2.get_script().resource_path).ends_with("troll_enemy.gd"):
+				troll = b2
+				break
+		if troll == null:
+			print("[DUEL] no troll in the level")
+			return
+		for i in 10:
+			await get_tree().process_frame
+		print("[DUEL] opening: hero stepped %.2f m, nearest troll %.2f m" % [
+			player.global_position.distance_to(p0), player.global_position.distance_to(troll.global_position)])
+	else:
+		var away: Vector3 = player.global_position - troll.global_position
+		away.y = 0.0
+		away = away.normalized() if away.length() > 0.1 else Vector3(0, 0, 1)
+		player.global_position = troll.global_position + away * 1.9
+	for i in 6:
+		await get_tree().process_frame
+	## The six-second spawn grace runs on wall clock and 60 s of game time here is under three seconds
+	## of wall, so the fight cannot start until the grace has actually expired.
+	var grace0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - grace0 < 6500:
+		await get_tree().process_frame
+	print("[DUEL] start: hero hp=%d troll hp=%d at %.2f m, hero_moved=%s" % [
+		int(hs.get("current_health")), int(troll.get("health")),
+		player.global_position.distance_to(troll.global_position), str(player.get("hero_moved"))])
+	var wall0 := Time.get_ticks_msec()
+	var frames := 0
+	var blocked := 0
+	var swings := 0
+	while frames < 1800:
+		var face: Vector3 = troll.global_position - player.global_position
+		face.y = 0.0
+		if face.length() > 0.01:
+			player.rotation.y = atan2(-face.x, -face.z)
+		if not bool(player.get("busy")) and not bool(player.get("is_dead")):
+			var ev := InputEventAction.new()
+			ev.action = "use_weapon_light"
+			ev.pressed = true
+			Input.parse_input_event(ev)
+			swings += 1
+			await get_tree().process_frame
+			var ev2 := InputEventAction.new()
+			ev2.action = "use_weapon_light"
+			ev2.pressed = false
+			Input.parse_input_event(ev2)
+		else:
+			blocked += 1
+		await get_tree().process_frame
+		frames += 1
+		if frames % 30 == 0:
+			var near_all := 9999.0
+			var alive := 0
+			for e in get_tree().get_nodes_in_group("targets"):
+				var ee := e as Node3D
+				if ee == null or not is_instance_valid(ee) or ee.get_script() == null:
+					continue
+				if not str(ee.get_script().resource_path).ends_with("troll_enemy.gd"):
+					continue
+				if bool(ee.get("dead")):
+					continue
+				alive += 1
+				near_all = minf(near_all, player.global_position.distance_to(ee.global_position))
+			var pair := 9999.0
+			var tl: Array = []
+			for e in get_tree().get_nodes_in_group("targets"):
+				var ee2 := e as Node3D
+				if ee2 == null or not is_instance_valid(ee2) or ee2.get_script() == null:
+					continue
+				if str(ee2.get_script().resource_path).ends_with("troll_enemy.gd") and not bool(ee2.get("dead")):
+					tl.append(ee2)
+			if tl.size() >= 2:
+				pair = (tl[0] as Node3D).global_position.distance_to((tl[1] as Node3D).global_position)
+			print("[DUEL] wall=%.1fs hero hp=%d troll hp=%d d=%.2f trolls_alive=%d nearest=%.2f pair=%.2f swings=%d" % [
+				(Time.get_ticks_msec() - wall0) / 1000.0, int(hs.get("current_health")), int(troll.get("health")),
+				player.global_position.distance_to(troll.global_position), alive, near_all, pair, swings])
+		if int(troll.get("health")) <= 0 or int(hs.get("current_health")) <= 0:
+			break
+	var wall_ms := Time.get_ticks_msec() - wall0
+	print("[DUEL] end after %.1f s of wall time (%d frames): hero hp=%d troll hp=%d troll_dead=%s swings=%d blocked_frames=%d" % [
+		wall_ms / 1000.0, frames, int(hs.get("current_health")), int(troll.get("health")),
+		str(troll.get("dead")), swings, blocked])

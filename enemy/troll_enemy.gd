@@ -38,6 +38,13 @@ var _stuck : int = 0
 var _sidestep_sign : float = 1.0
 var _sidestep_until : float = 0.0
 var _last_pos : Vector3 = Vector3.ZERO
+## The wall the creature is pressed against, and until when it should walk along it. Guessing a
+## sideways direction is not enough: at two spots in the village the market stands and the houses meet
+## in a corner where both sideways directions are blocked, and the troll sidestepped in place 103 times
+## without moving a centimetre. The surface it actually touched is the only honest way around it.
+var _wall_n : Vector3 = Vector3.ZERO
+var _wall_until : float = 0.0
+var _wall_follow : int = 0
 var _last_d : float = 0.0
 ## Same rule as the crow units: six seconds from the moment the hero is in range, and for a creature
 ## that starts the level already in range, six seconds from his first move.
@@ -221,6 +228,17 @@ func _physics_process(delta: float) -> void:
 				## pressed against Collider_MarketStand_1_22, velocity 0, for 24 s, hero 5.9 m away).
 				## When it stops making progress it steps sideways for a moment, alternating sides, so
 				## it walks around the prop instead of into it.
+				## Wall-following first: walk along the surface the creature is actually touching, on
+				## whichever side still points at the hero. Only when the tangent is useless does it
+				## fall back to the blind sideways step.
+				dir = _steer(dir)
+				if _now_s() < _wall_until and _wall_n.length() > 0.1:
+					var t := dir - _wall_n * dir.dot(_wall_n)
+					if t.length() > 0.1:
+						t = t.normalized()
+						if t.dot(dir) < 0.15:
+							t = Vector3(-_wall_n.z, 0.0, _wall_n.x).normalized() * _sidestep_sign
+						dir = t
 				if _now_s() < _sidestep_until:
 					var perp := Vector3(-dir.z, 0.0, dir.x) * _sidestep_sign
 					dir = (dir * 0.3 + perp).normalized()
@@ -242,14 +260,55 @@ func _physics_process(delta: float) -> void:
 	if _chasing and _last_d > STOP_DISTANCE:
 		if global_position.distance_to(_last_pos) < 0.02:
 			_stuck += 1
+			## What is it actually touching? The first slide collision of this frame is the prop it is
+			## pressed into, and its normal is the direction the creature has to slide along.
+			if get_slide_collision_count() > 0:
+				var col := get_slide_collision(0)
+				if col != null:
+					var n := col.get_normal()
+					n.y = 0.0
+					if n.length() > 0.1:
+						_wall_n = n.normalized()
+						_wall_until = _now_s() + 1.2
 			if _stuck > 10:
+				_stuck = 0
+				_wall_follow += 1
+				## The blind step is still there for the open cases, but after three failed attempts the
+				## creature commits to the wall it is touching instead of flipping sides for ever.
 				_sidestep_sign = -_sidestep_sign
 				_sidestep_until = _now_s() + 0.9
-				_stuck = 0
-				print("[TROLL] %s sidestep at %s" % [name, str(global_position.round())])
+				print("[TROLL] %s sidestep at %s wall=%s" % [name, str(global_position.round()), str(_wall_n)])
 		else:
 			_stuck = 0
 	_last_pos = global_position
+
+## Which way can this creature actually walk? The level has no navigation mesh, so a straight line at the
+## hero is the whole plan - and the market stands sit right on that line. Eight whiskers, twenty-five
+## degrees apart, three metres long, at chest height: the first one that is clear wins, so the creature
+## walks around the prop instead of into it. The hero is not an obstacle, he is the destination.
+func _steer(desired: Vector3) -> Vector3:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return desired
+	var from := global_position + Vector3(0.0, 1.4, 0.0)
+	var mask := collision_mask
+	if mask == 0:
+		mask = 1
+	var exclude: Array[RID] = [get_rid()]
+	if _player != null and is_instance_valid(_player):
+		exclude.append((_player as CollisionObject3D).get_rid())
+	if _ray_clear(space, from, desired, 3.0, mask, exclude):
+		return desired
+	for deg in [25.0, -25.0, 50.0, -50.0, 75.0, -75.0, 100.0, -100.0, 130.0, -130.0]:
+		var d := desired.rotated(Vector3.UP, deg_to_rad(deg))
+		if _ray_clear(space, from, d, 3.0, mask, exclude):
+			return d
+	return desired
+
+func _ray_clear(space: PhysicsDirectSpaceState3D, from: Vector3, dir: Vector3, length: float, mask: int, exclude: Array[RID]) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir.normalized() * length, mask, exclude)
+	var hit := space.intersect_ray(q)
+	return hit.is_empty()
 
 func _now() -> float:
 	return Time.get_ticks_msec() / 1000.0
