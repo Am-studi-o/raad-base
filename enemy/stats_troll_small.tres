@@ -6,4 +6,4 @@
 script = ExtResource("1_es")
 display_name = "small troll"
 max_health = 100
-damage_per_hit = 8
+damage_per_hit = 12
