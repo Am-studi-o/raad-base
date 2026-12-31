@@ -26,6 +26,9 @@ var _veg := {}
 ## ?cam=front turns the camera half a turn around the hero so the front of the model, the shield
 ## face and the sword can be judged from the live build.
 var _front_cam := false
+## The one-courtyard slice: a single small arena, the hero, one crow. Everything the full village
+## builds is skipped, and the passes that only make sense for the village are not run.
+var _arena_mode := false
 var _knight_demo: Node3D = null
 var _fps_label: Label = null
 var _shader_dressed := false
@@ -710,6 +713,13 @@ func _ready() -> void:
 	if boot.contains("empty=1"):
 		_empty_scene()
 		return
+	## The slice the client asked for on 31 Dec: one small courtyard, the hero, one crow, and the
+	## fight. It is its own path so nothing about it can move the village, and the village cannot
+	## move it. ?arena=1 for the web build, --arena for a desktop run.
+	_arena_mode = _arg("--arena") != "" or boot.contains("arena=1")
+	if _arena_mode:
+		await _arena_ready()
+		return
 	## Two probes that answer "what is slow": the world without enemies, and the level without the
 	## village geometry at all. Same camera, same player, same HUD, so the difference is the cost.
 	var skip_world := boot.contains("novillage=1")
@@ -744,6 +754,8 @@ func _ready() -> void:
 		_spawn_troll_field()
 	_tidy_gui()
 	_maybe_fps_meter()
+	if OS.get_environment("RAAD_STATECHK") != "":
+		_state_watch()
 	## A real input run for the ground-contact test: press the game's own movement actions, so the hero
 	## is driven through the same code path a player uses (not the demo harness, which forces one clip).
 	## A temporary inclined plane for the ground-contact test. It is not part of the level: it exists
@@ -6152,3 +6164,338 @@ func _ray_tri(o: Vector3, d: Vector3, a: Vector3, b: Vector3, c: Vector3) -> flo
 		return -1.0
 	var t := e2.dot(q) * inv
 	return t if t > 1e-5 else -1.0
+
+
+# ================================================================ the one-courtyard slice
+## The client's call on 31 Dec: the full level is too big for him right now. One small courtyard,
+## Raad with his sword, one crow, a strike, a guard and a death. Nothing else is in this path.
+## It is a separate entry point on purpose: the village keeps its own code, its own passes and its
+## own look, and nothing here can move it.
+
+const ARENA_HALF := 10.0
+const ARENA_WALL_H := 3.4
+
+func _arena_ready() -> void:
+	print("[ARENA] building the courtyard slice")
+	_lighting()
+	_build_arena()
+	_fix_materials()
+	_spawn_arena_player()
+	for i in 2:
+		await get_tree().process_frame
+	_install_hud()
+	var music := preload("res://world/stage_music.gd").new()
+	music.name = "StageMusic"
+	add_child(music)
+	_dress_enemy_materials()
+	var crow := _spawn_arena_crow()
+	_tidy_gui()
+	_arena_light_pass()
+	print("[ARENA] ready half=%.1f crow=%s crow_hp=%.0f" % [ARENA_HALF, crow.name if crow else "none", _hp_of(crow) if crow else -1.0])
+	if OS.get_environment("RAAD_STATECHK") != "":
+		_state_watch()
+	if _arg("--arenashot") != "":
+		await _arena_shot(String(_arg("--arenashot")))
+		get_tree().quit(0)
+		return
+	if _arg("--arenafight") != "":
+		await _arena_fight()
+		get_tree().quit(0)
+		return
+	if _arg("--arenaguard") != "":
+		await _arena_guard()
+		get_tree().quit(0)
+		return
+
+
+## The courtyard: a cobbled floor inside four stone walls, two houses on the back corners so there
+## is a skyline and a roof to look at, and a handful of props so the floor is not a bare plane.
+func _build_arena() -> void:
+	village = RaadVillage.new()
+	village.name = "Arena"
+	add_child(village)
+	village._make_materials()
+	village._build_ground()
+	var h := ARENA_HALF
+	## The cobbles sit a centimetre over the ground the village already collides: one floor to stand
+	## on, and the floor the player sees is the one he stands on.
+	var floor_mi := MeshInstance3D.new()
+	floor_mi.name = "CourtyardFloor"
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(h * 2.0 + 1.0, h * 2.0 + 1.0)
+	floor_mi.mesh = plane
+	## The same material helper the village's own ground uses: pbr_world() hands back the shared
+	## wall material, and on a flat 21 m plane with default UVs it came out white - the courtyard
+	## floor read as snow. pbr() with a tiling count is the version that takes a surface this size.
+	floor_mi.material_override = RaadBuildings.pbr("cobblestone_05", Vector2(0.30, 0.30))
+	floor_mi.position = Vector3(0.0, 0.015, 0.0)
+	village.add_child(floor_mi)
+	for i in 4:
+		var pos := Vector3.ZERO
+		var size := Vector3.ZERO
+		var nm := ""
+		match i:
+			0:
+				pos = Vector3(0.0, ARENA_WALL_H * 0.5, -h)
+				size = Vector3(h * 2.0 + 0.9, ARENA_WALL_H, 0.9)
+				nm = "ArenaWallN"
+			1:
+				pos = Vector3(0.0, ARENA_WALL_H * 0.5, h)
+				size = Vector3(h * 2.0 + 0.9, ARENA_WALL_H, 0.9)
+				nm = "ArenaWallS"
+			2:
+				pos = Vector3(-h, ARENA_WALL_H * 0.5, 0.0)
+				size = Vector3(0.9, ARENA_WALL_H, h * 2.0 + 0.9)
+				nm = "ArenaWallW"
+			3:
+				pos = Vector3(h, ARENA_WALL_H * 0.5, 0.0)
+				size = Vector3(0.9, ARENA_WALL_H, h * 2.0 + 0.9)
+				nm = "ArenaWallE"
+		village._wall(pos, size, nm)
+	for i in 2:
+		var house: Node3D = village._kit_house(7.0, 5 + i * 3)
+		if house == null:
+			continue
+		house.position = Vector3(-6.4 + 12.8 * float(i), 0.0, -h + 3.6)
+		house.rotation.y = PI
+		village.add_child(house)
+		var box: AABB = village._local_box(house)
+		village._add_box_collider(village, box, "%sBody" % house.name)
+	var spots := [Vector3(-7.0, 0.0, 4.0), Vector3(7.4, 0.0, 2.4), Vector3(-8.2, 0.0, -1.6)]
+	var props := ["Barrel", "Crate", "Bags"]
+	for i in spots.size():
+		village._place(props[i], spots[i], deg_to_rad(30.0 * float(i)), 1.0, 1.0, true)
+	_summary = {"arena": true, "half": ARENA_HALF}
+
+
+func _spawn_arena_player() -> void:
+	player = PLAYER_SCENE.instantiate()
+	player.name = "Player"
+	add_child(player)
+	player.global_position = Vector3(0.0, 0.4, 5.0)
+	## Facing -Z, which is the way the camera looks: the crow is in front of him from the first
+	## frame. Rotation.y = PI faced him away from it, and the swing cone points down the body's own
+	## -Z, so every strike landed behind him.
+	player.rotation.y = 0.0
+	var arm := player.find_child("FollowCam", true, false)
+	if arm is Node3D:
+		(arm as Node3D).rotation.y = 0.0
+		(arm as Node3D).rotation.x = -0.10
+	_dress_hero()
+
+
+## One crow. The scout is the smallest of the four units, which is what a first fight should be.
+func _spawn_arena_crow() -> Node3D:
+	var group := Node3D.new()
+	group.name = "Enemies"
+	add_child(group)
+	var e := CrowUnits.spawn(group, 0, Vector3(0.0, 0.05, -2.2), 0.0)
+	if e == null:
+		return null
+	if "default_target" in e:
+		e.default_target = player
+	_add_enemy_light(e)
+	_exclude_from_camera(e)
+	return e
+
+
+## Light for this courtyard only. The client opened the lighting for the arena and nothing else, so
+## this pass runs here and nowhere near the village.
+##
+## The roofs came back black in the web frame at every roof tint value I tried (0.40, 0.58, 1.00 all
+## gave the same (0,0,0) pixels), so the colour was never the cause: those planes simply received no
+## light. A roof slope that faces away from the moon has nothing to catch, and the village has one
+## key light and a 0.10 ambient. Here the arena gets a second, low, warm directional from the other
+## side that exists only to land on the roof slopes and the walls the moon leaves dark, and the roof
+## albedo is lifted back toward its own texture value instead of the village's slate crush.
+func _arena_light_pass() -> void:
+	var lift := 1.0
+	if OS.get_environment("RAAD_ARENA_ROOFLIFT") != "":
+		lift = float(OS.get_environment("RAAD_ARENA_ROOFLIFT"))
+	var roofs := 0
+	var dump := OS.get_environment("RAAD_ARENA_DUMP") != ""
+	var names := {}
+	for gi in get_tree().root.find_children("*", "MeshInstance3D", true, false):
+		var mi := gi as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var m: Material = mi.get_surface_override_material(i)
+			if m == null:
+				m = mi.mesh.surface_get_material(i)
+			if dump:
+				var key := "%s | %s" % [m.get_class(), String(m.resource_name)]
+				names[key] = int(names.get(key, 0)) + 1
+			if not (m is StandardMaterial3D):
+				continue
+			var nm := String(m.resource_name).to_lower()
+			if nm.find("roof") < 0 and nm.find("tile") < 0 and nm.find("slate") < 0 and nm.find("shingle") < 0:
+				continue
+			var d: StandardMaterial3D = (m as StandardMaterial3D).duplicate()
+			var c: Color = d.albedo_color
+			d.albedo_color = Color(minf(c.r * lift, 1.0), minf(c.g * lift, 1.0), minf(c.b * lift, 1.0), c.a)
+			mi.set_surface_override_material(i, d)
+			roofs += 1
+	var fill_e := 0.55
+	if OS.get_environment("RAAD_ARENA_FILL") != "":
+		fill_e = float(OS.get_environment("RAAD_ARENA_FILL"))
+	var court := DirectionalLight3D.new()
+	court.name = "CourtFill"
+	court.light_color = Color(0.92, 0.86, 0.76)
+	court.light_energy = fill_e
+	court.rotation = Vector3(deg_to_rad(-18.0), deg_to_rad(35.0), 0.0)
+	court.shadow_enabled = false
+	add_child(court)
+	if dump:
+		for k in names.keys():
+			print("[MAT] %s x%d" % [k, int(names[k])])
+	## The floor is set last, after every material pass the level runs: the dress passes walk the
+	## whole tree and were replacing the courtyard's cobbles with a near-white surface, so the
+	## courtyard read as snow. Setting it here means nothing downstream can take it back.
+	var fl := get_node_or_null("Arena/CourtyardFloor") as MeshInstance3D
+	if fl != null:
+		fl.material_override = RaadBuildings.pbr("cobblestone_05", Vector2(0.30, 0.30))
+		var fm: Material = fl.material_override
+		if fm is StandardMaterial3D:
+			print("[ARENA] floor mat=%s albedo=%s rough=%.2f" % [fm.get_class(), str((fm as StandardMaterial3D).albedo_color), (fm as StandardMaterial3D).roughness])
+		else:
+			print("[ARENA] floor mat=%s" % (fm.get_class() if fm != null else "none"))
+	print("[ARENA] light pass roofs=%d lift=%.2f court_fill=%.2f" % [roofs, lift, fill_e])
+
+
+## Why the hero cannot attack: attack() only runs when current_state is FREE, and the state turns
+## FREE at the end of the spawn clip. This prints it once a second so the transition is visible.
+func _state_watch() -> void:
+	for i in 8:
+		await get_tree().create_timer(1.0).timeout
+		if player == null:
+			print("[STATE] no player")
+			return
+		print("[STATE] t=%d state=%d on_floor=%s busy=%s anim_len=%.2f" % [
+			i + 1, int(player.get("current_state")), str(player.is_on_floor()),
+			str(player.get("busy")), float(player.get("anim_length"))])
+
+
+func _hp_of(n: Node) -> float:
+	if n == null:
+		return -1.0
+	var hs = n.get("health_system")
+	if hs != null and "current_health" in hs:
+		return float(hs.get("current_health"))
+	if "health" in n:
+		return float(n.get("health"))
+	return -1.0
+
+
+func _crow_of() -> Node3D:
+	for c in find_children("Crow_*", "", true, false):
+		return c as Node3D
+	return null
+
+
+## The player reads its attacks in _input(), not by polling, so Input.action_press() alone moves
+## nothing: it changes the polled state and never produces an event. This sends the same
+## InputEventAction the touch overlay sends, which is the path a thumb actually takes.
+func _press(action: String, held: bool) -> void:
+	var ev := InputEventAction.new()
+	ev.action = action
+	ev.pressed = held
+	Input.parse_input_event(ev)
+	if held:
+		Input.action_press(action)
+	else:
+		Input.action_release(action)
+
+
+## A real fight through the game's own input actions: walk up to the crow, swing until it is dead.
+func _arena_fight() -> void:
+	var crow := _crow_of()
+	if crow == null or player == null:
+		print("[ARENA] fight: nothing to fight")
+		return
+	await get_tree().create_timer(0.5).timeout
+	var tg := get_tree().get_nodes_in_group("targets")
+	print("[ARENA] targets=%d names=%s" % [tg.size(), str(tg.map(func(n): return n.name))])
+	var hp0 := _hp_of(crow)
+	print("[ARENA] fight start crow_hp=%.0f hero=%.0f distance=%.2f" % [
+		hp0, _hp_of(player), player.global_position.distance_to(crow.global_position)])
+	var swings := 0
+	var t := 0.0
+	var tick := 0
+	while _hp_of(crow) > 0.0 and t < 30.0:
+		## Face the crow and close the gap the way a thumb would: walk if far, swing if near.
+		var to := crow.global_position - player.global_position
+		to.y = 0.0
+		var dist := to.length()
+		if dist > 1.9:
+			_press("move_up", true)
+		else:
+			_press("move_up", false)
+			_press("use_weapon_light", true)
+			await get_tree().create_timer(0.06).timeout
+			_press("use_weapon_light", false)
+			swings += 1
+			if OS.get_environment("RAAD_ARENA_TRACE") != "" and swings <= 6:
+				print("[ARENA] swing %d dist=%.2f state=%s busy=%s stam=%.0f crow_hp=%.0f" % [
+					swings, dist, str(player.get("current_state")), str(player.get("busy")),
+					float(player.get("stamina")), _hp_of(crow)])
+			await get_tree().create_timer(0.66).timeout
+			t += 0.72
+			continue
+		await get_tree().create_timer(0.1).timeout
+		t += 0.1
+		tick += 1
+		if OS.get_environment("RAAD_ARENA_TRACE") != "" and tick % 5 == 0:
+			print("[ARENA] t=%.1f hero=%s crow=%s hp=%.0f dist=%.2f" % [
+				t, str(player.global_position.round()), str(crow.global_position.round()),
+				_hp_of(crow), player.global_position.distance_to(crow.global_position)])
+	_press("move_up", false)
+	await get_tree().create_timer(1.0).timeout
+	var fwd := -player.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var to := crow.global_position - player.global_position
+	to.y = 0.0
+	var d := to.length()
+	print("[ARENA] cone fwd=%s to=%s dist=%.2f dot=%.3f need>=%.3f reach=%.2f hero_yaw=%.2f" % [
+		str(fwd.snapped(Vector3.ONE * 0.01)), str((to / maxf(d, 0.001)).snapped(Vector3.ONE * 0.01)),
+		d, fwd.dot(to / maxf(d, 0.001)), cos(deg_to_rad(60.0)), 2.2, player.rotation.y])
+	print("[ARENA] fight end crow_hp=%.0f swings=%d seconds=%.1f hero=%.0f" % [
+		_hp_of(crow), swings, t, _hp_of(player)])
+
+
+## Guard: stand still in front of the crow with the guard action held, and read the hero's health
+## after the same number of crow swings the unguarded run took.
+func _arena_guard() -> void:
+	var crow := _crow_of()
+	if crow == null or player == null:
+		return
+	var hold := _arg("--arenaguard") == "hold"
+	await get_tree().create_timer(0.4).timeout
+	## Walk up to the crow first: it holds its ground until the hero is inside its notice range,
+	## so a hero who stands at spawn is never hit and the guard would have nothing to measure.
+	while player.global_position.distance_to(crow.global_position) > 1.8:
+		_press("move_up", true)
+		await get_tree().create_timer(0.1).timeout
+	_press("move_up", false)
+	await get_tree().create_timer(0.3).timeout
+	if hold:
+		_press("use_gadget_light", true)
+	var hp0 := _hp_of(player)
+	var seen: Array[float] = [hp0]
+	for i in 120:
+		await get_tree().create_timer(0.1).timeout
+		var now := _hp_of(player)
+		if seen[seen.size() - 1] != now:
+			seen.append(now)
+		if now <= 0.0:
+			break
+	if hold:
+		_press("use_gadget_light", false)
+	print("[ARENA] guard=%s hero_start=%.0f hero_end=%.0f hits=%d trail=%s" % [
+		str(hold), hp0, _hp_of(player), seen.size() - 1, str(seen)])
+
+
+func _arena_shot(path: String) -> void:
+	await get_tree().create_timer(0.6).timeout
+	await _frame_shot(path, 20)

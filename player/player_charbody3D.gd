@@ -230,8 +230,15 @@ func _ready():
 	hurt_cool_down.wait_time = .5
 	add_child(hurt_cool_down)
 
+	## The unlock waits for the first clip to be measured, but it must not wait forever: if that
+	## signal is ever missed again the hero stays STATIC and no input action reaches the game at all.
+	## A bounded wait costs at most one second at spawn and turns a silent dead build into a slow
+	## start.
 	if animation_tree:
-		await animation_tree.animation_measured
+		var waited := 0.0
+		while waited < 1.0 and anim_length <= 0.5001:
+			await get_tree().process_frame
+			waited += get_process_delta_time()
 	await get_tree().create_timer(anim_length).timeout
 	current_state = state.FREE
 	
@@ -458,9 +465,12 @@ func _strike(power: int = -1) -> void:
 	var info := EquipmentResource.new()
 	info.object_type = "SLASH"
 	info.power = CombatConfig.SWORD_DAMAGE if power < 0 else power
-	## The body faces -Z in Godot, so the swing cone has to point that way: using +Z put the whole
-	## attack reach behind the hero and no swing could ever land on what he was facing.
-	var forward := -global_transform.basis.z
+	## The body faces +Z, not -Z. The old rig faced -Z and the cone was written for it; the hero
+	## model this build wears (hero_strong.glb) is authored facing its own +Z, so the cone pointed
+	## exactly behind him and every swing missed: --attacktest, twenty swings, front enemy at 1.9 m,
+	## hp 100. The turning code already accounts for this (he visually faces the way he walks); the
+	## cone was the one place that still assumed the old rig.
+	var forward := global_transform.basis.z
 	forward.y = 0.0
 	if forward.length() < 0.001:
 		return
@@ -1158,7 +1168,12 @@ func _play_attack_clip() -> void:
 		return
 	_attack_playing = true
 	ap.play(ATTACK_CLIP)
-	await ap.animation_finished
+	## Wait out the clip by its own length instead of waiting for animation_finished. That signal
+	## only fires when a clip runs to its end: anything that plays over the swing (the fallback body
+	## in hero_bind, a hurt reaction) interrupts it and the signal never comes, so busy stayed true
+	## and the hero could swing exactly once per page load. Measured: --arenafight, one hit landed
+	## and thirty-five swings came back BLOCKED busy=true.
+	await get_tree().create_timer(maxf(anim_length, 0.1)).timeout
 	_attack_playing = false
 	if ap.has_animation("MeleeLib/LightIdle"):
 		ap.play("MeleeLib/LightIdle")

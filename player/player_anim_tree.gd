@@ -74,6 +74,16 @@ func _ready():
 
 	player_node.death_started.connect(_on_death_started)
 
+	## The clip length is what every timed action is scheduled from - the strike window, the attack
+	## timer, the dodge lock - and the only thing that measures it is _on_animation_started, which
+	## listens to the AnimationPlayer. The enemy tree connects this; the player tree never did, so
+	## animation_measured never fired, the player's _ready waited on it forever, current_state stayed
+	## STATIC, and attack(), dodge(), jump() and interact() are all gated on FREE: every one of them
+	## was dead in the build. Found with --attacktest: twenty swings on the front enemy, hp 100.
+	var _ap := get_node_or_null(anim_player) as AnimationPlayer
+	if _ap != null and not _ap.animation_started.is_connected(_on_animation_started):
+		_ap.animation_started.connect(_on_animation_started)
+
 	_on_weapon_change_ended(player_node.weapon_type)
 	_on_gadget_change_ended(player_node.gadget_type)
 	_on_item_change_ended(player_node.current_item)
@@ -243,8 +253,15 @@ func set_free_move():
 
 
 func _on_animation_started(anim_name):
-	anim_length = get_node(anim_player).get_animation(anim_name).length
-	#print("animation name: " + str(anim_name))
+	## A clip that is not in this AnimationPlayer used to throw here and take the emit with it, so
+	## one bad name would freeze every timed action again. Measure what exists, skip what does not.
+	var ap := get_node_or_null(anim_player) as AnimationPlayer
+	if ap == null:
+		return
+	var clip := ap.get_animation(anim_name)
+	if clip == null:
+		return
+	anim_length = clip.length
 	animation_measured.emit(anim_length)
 
 func _on_attack_timer_timeout():

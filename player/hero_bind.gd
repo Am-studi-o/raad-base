@@ -306,9 +306,26 @@ func _bind() -> void:
 	for c in hero.find_children("*", "AnimationPlayer", true, false):
 		ap = c
 		break
+	## The model the hero wears (hero_strong.glb, Sketchfab CC-BY) is a static mesh: 65 bones, no
+	## clips and no AnimationPlayer. The template's animation player used to be a node in the player
+	## scene under knight_manny; the asset cleanup on 26 Dec replaced the model and that node went
+	## with it. Everything that moves this hero hangs off that node - the MeleeLib library, the CMU
+	## clips, the AnimationTree's anim_player path, and the release that lets the body leave STATIC -
+	## so without it the hero stood in bind pose, every attack was refused for a missing clip, and
+	## the attack, dodge, jump and interact buttons did nothing at all. Make one when the model
+	## brings none, so the binding below has somewhere to put the clips.
 	if ap == null:
-		push_warning("[HERO] no animation player")
-		return
+		ap = AnimationPlayer.new()
+		ap.name = "AnimationPlayer"
+		hero.add_child(ap)
+		## The bridge library is the hero's own clip set (54 clips: Guarding, Die1, HeavyIdle and
+		## the rest of the tree's states). It was carried by the model's animation player; a made
+		## one starts empty, so it is given the library here before anything below reads from it.
+		var bridge: AnimationLibrary = load("res://player/animation_libraries/MeleeLib_bridge.res")
+		if bridge != null:
+			ap.add_animation_library("", bridge)
+		print("[HERO] created the animation player: the model ships none, bridge clips=%d" % [
+			bridge.get_animation_list().size() if bridge != null else 0])
 	## Weapon mounts follow the bones of the new rig. Handing a BoneAttachment a name its skeleton
 	## does not have leaves it at bone index -1: it stops following the body and Godot logs
 	## "Bone index -1 out of range! Cannot connect BoneAttachment to node!" for every mount, on every
@@ -385,6 +402,15 @@ func _bind() -> void:
 			missing.append(src)
 	## The combat code plays clips by their library path ("MeleeLib/SlashL1"), so the hero library has
 	## to sit on the AnimationPlayer under that exact name, not only on the tree.
+	## Some wanted names ARE the bridge clip: the old rig's clips were called death, guard and parry,
+	## and the bridge carries Die1, Guarding and GuardParry under the names the tree asks for. When a
+	## source is missing but a clip of the wanted name exists on the player, use it directly instead
+	## of leaving the state empty - an empty death state is a hero who never falls over.
+	for want3 in MAP.keys():
+		if lib.has_animation(want3):
+			continue
+		if ap.has_animation(want3):
+			lib.add_animation(want3, ap.get_animation(want3).duplicate(true))
 	var lib2 := AnimationLibrary.new()
 	for want2 in lib.get_animation_list():
 		lib2.add_animation(want2, lib.get_animation(want2))
